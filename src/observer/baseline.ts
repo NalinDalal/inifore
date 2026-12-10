@@ -53,6 +53,15 @@ export function snapshotFor(
   return found && found.hash ? found : null;
 }
 
+/** Response bodies keyed by source id, for shape lookups after a diff. */
+export function bodiesOf(baseline: Baseline): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, snapshot] of Object.entries(baseline.sources)) {
+    if (typeof snapshot?.body === 'string') out[id] = snapshot.body;
+  }
+  return out;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

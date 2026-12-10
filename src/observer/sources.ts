@@ -57,6 +57,18 @@ export function parseWatchFile(text: string | null): WatchSource[] {
   return out;
 }
 
+/** Removes duplicate sources by id, first occurrence wins. */
+export function dedupeSources(sources: readonly WatchSource[]): WatchSource[] {
+  const seen = new Set<string>();
+  const out: WatchSource[] = [];
+  for (const source of sources) {
+    if (seen.has(source.id)) continue;
+    seen.add(source.id);
+    out.push(source);
+  }
+  return out;
+}
+
 /** Guesses whether a URL points at a machine readable spec or prose. */
 export function inferSource(url: string): WatchSource {
   const lower = url.toLowerCase();

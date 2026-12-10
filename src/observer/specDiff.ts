@@ -3,12 +3,12 @@ import type { DriftEvent } from './types.ts';
 const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options', 'trace'];
 const MAX_DEPTH = 12;
 
-interface Flat {
+export interface Flat {
   type: string;
   required: boolean;
 }
 
-type Doc = Record<string, unknown>;
+export type Doc = Record<string, unknown>;
 type FlatMap = Map<string, Flat>;
 
 /** Parses an OpenAPI/Swagger document, null when it is not JSON spec. */
@@ -21,6 +21,56 @@ export function parseSpec(text: string): Doc | null {
   }
   if (!isRecord(parsed) || !isRecord(parsed.paths)) return null;
   return parsed;
+}
+
+/** The operation object for `METHOD /path`, null when the spec has none. */
+export function operationFor(doc: Doc, endpoint: string): Record<string, unknown> | null {
+  const space = endpoint.indexOf(' ');
+  if (space < 0) return null;
+  const method = endpoint.slice(0, space).toLowerCase();
+  const path = endpoint.slice(space + 1);
+  const paths = doc.paths;
+  if (!isRecord(paths)) return null;
+  const rawItem = paths[path];
+  if (!isRecord(rawItem)) return null;
+  const item = resolve(doc, rawItem, 0);
+  if (!item) return null;
+  const op = item[method];
+  return isRecord(op) ? op : null;
+}
+
+/**
+ * Flattened response field shapes for one endpoint, the same map the
+ * diff compares, exposed so an agent brief can show the new shape.
+ */
+export function responseShapes(doc: Doc, endpoint: string): Record<string, Flat> {
+  const op = operationFor(doc, endpoint);
+  if (!op) return {};
+  const into: FlatMap = new Map();
+  collectResponses(doc, endpoint, op, into, 0);
+  return Object.fromEntries(into);
+}
+
+/**
+ * Every response shape in the document, across all endpoints, so a
+ * conformance check can ask whether a field exists anywhere in the spec
+ * instead of guessing which endpoint a call site hits.
+ */
+export function allResponseShapes(doc: Doc): Record<string, Flat> {
+  const into: FlatMap = new Map();
+  const paths = doc.paths;
+  if (!isRecord(paths)) return {};
+  for (const [path, rawItem] of Object.entries(paths)) {
+    if (!isRecord(rawItem)) continue;
+    const item = resolve(doc, rawItem, 0);
+    if (!item) continue;
+    for (const method of METHODS) {
+      const rawOp = item[method];
+      if (!isRecord(rawOp)) continue;
+      collectResponses(doc, `${method.toUpperCase()} ${path}`, rawOp, into, 0);
+    }
+  }
+  return Object.fromEntries(into);
 }
 
 /**
@@ -261,3 +311,6 @@ function resolve(
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+
+// Shared with the agent fixture builder, which reads the same schemas.
+export { resolve as resolveRef, isRecord };

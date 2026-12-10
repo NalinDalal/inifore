@@ -10,6 +10,8 @@
     "scan": "node src/cli.ts",
     "observe": "node src/observe.ts",
     "contract": "node src/contract.ts",
+    "brief": "node src/brief.ts",
+    "prove": "node src/prove.ts",
     "test": "node --test test/"
   },
   "engines": {

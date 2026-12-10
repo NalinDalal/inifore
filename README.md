@@ -8,7 +8,9 @@ node src/cli.ts ~/some-repo --out .driftlock    # also write inventory.json + in
 node src/cli.ts ~/some-repo --skip tests,static # drop directories from the walk
 node src/contract.ts ~/some-repo                # record what each call site expects
 node src/observe.ts ~/some-repo --update        # establish the baseline, then diff on a schedule
-npm test                                         # 53 unit tests, node:test, no network
+node src/brief.ts ~/some-repo                   # fix brief for the agent
+node src/prove.ts ~/some-repo --base <rev>      # prove the patch, exit 0 only when proven
+npm test                                        # 69 unit tests, node:test, no network
 ```
 
 ## What it finds
@@ -84,6 +86,33 @@ The observer joins `drift.json` events against these contracts: a removed or ret
 --contracts <file>  contracts path, defaults to <repo>/.driftlock/contracts.json
 ```
 
+## Agent gate
+
+The fourth stage turns confirmed drift into a fix a machine can verify. Nothing here calls a model — inifore stays deterministic and dependency free. An LLM agent you choose writes the patch from the brief; inifore proves the result.
+
+```bash
+node src/brief.ts ~/repo --out .driftlock   # structured fix brief for the agent
+node src/prove.ts ~/repo --base <rev>       # prove the patch, exit 0 only when proven
+```
+
+`brief` joins drift events to the captured contracts and reads the new spec, then emits one task per read site: the file and line, the field chain it reads, confidence and provider, every breaking change behind it, and the field's new type with its properties — `purchase_cost` is now `object` with `.amount: number` and `.currency: string`. That is everything the agent needs to write the patch.
+
+`prove` runs three gates on the patched working tree:
+
+1. **red** — the impacted source files are reverted to `--base` and the same tests must fail. If they pass, the tests do not discriminate and nothing is proven. Test files are never reverted: the suite is the instrument of the proof, not its subject.
+2. **green** — the fix is restored and the tests must pass.
+3. **conformance** — every read the fixed code still makes under an impacted path must exist somewhere in the new spec, so a patch cannot invent a field.
+
+Exit codes: `0` proven, `1` a gate failed, `2` proof could not run (no impacts, unknown base revision, unreachable source).
+
+```text
+--base <rev>   pre-fix revision for the red gate, required
+--test <cmd>   test command, defaults to `npm test`
+--out <dir>    write brief.json or proof.json
+--json         print the brief as JSON on stdout
+--quiet        no output, exit code only
+```
+
 ## Roadmap
 
 Step 1 (shipped): the initializer above.
@@ -92,7 +121,9 @@ Step 2 (shipped): the observer above.
 
 Step 3 (shipped): contract capture above.
 
-Step 4: **agent**. On confirmed drift, open an isolated copy of the repo, patch the affected call sites, run the tests, and open a PR.
+Step 4 (shipped): the agent gate above — a deterministic brief for an LLM agent, and the red/green/conformance proof.
+
+Step 5: **automation**. Run the brief through an agent in an isolated worktree and open the PR once `prove` returns 0.
 
 ## Layout
 
@@ -100,6 +131,8 @@ Step 4: **agent**. On confirmed drift, open an isolated copy of the repo, patch 
 src/cli.ts            scan entry: argument parsing, output writing
 src/observe.ts        observer entry: sources, baseline, exit codes
 src/contract.ts       contract capture entry: bindings and fields
+src/brief.ts          fix brief entry: events, contracts, new spec shapes
+src/prove.ts          proof entry: red, green, conformance gates
 src/scan.ts           runs the walk plus every detector, groups by provider
 src/walk.ts           dependency and lockfile aware file walk
 src/providers.ts      URL, package, and text to provider attribution
@@ -107,5 +140,6 @@ src/report.ts         console summary and markdown report
 src/detectors/        one file per consumption pattern
 src/observer/         baseline, spec diff, text diff, fetch, orchestration
 src/contract/         call site capture and drift to code matching
+src/agent/            pure brief builder and proof evaluation
 test/                 node:test unit tests, no network
 ```
