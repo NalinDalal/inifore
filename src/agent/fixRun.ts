@@ -172,6 +172,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
   const testFiles = await collectTestFiles(args.repo);
   const beforeTitles = testFiles.flatMap((file) => extractTitlesFromSource(file.content).map((title) => `${file.file}: ${title}`));
 
+  const beforeDirty = new Set(await listChangedFiles(args.repo));
   const packet = buildPacket({
     repo: args.repo,
     testCommand: args.test,
@@ -251,7 +252,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
     feedbackPath = join('.driftlock', 'feedback.txt');
   }
 
-  const changedFiles = await listChangedFiles(args.repo);
+  const changedFiles = (await listChangedFiles(args.repo)).filter((file) => !beforeDirty.has(file));
   const afterTestFiles = await collectTestFiles(args.repo);
   const afterTitles = afterTestFiles.flatMap((file) => extractTitlesFromSource(file.content).map((title) => `${file.file}: ${title}`));
   const integrity = assessTestIntegrity(beforeTitles, afterTitles);

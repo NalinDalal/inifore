@@ -11,7 +11,8 @@ node src/observe.ts ~/some-repo --update        # establish the baseline, then d
 node src/brief.ts ~/some-repo                   # fix brief for the agent
 node src/prove.ts ~/some-repo --base <rev>      # prove the patch, exit 0 only when proven
 node src/fix.ts ~/some-repo --agent "opencode run" --base <rev>  # autonomous remediation loop
-npm test                                        # 76 unit tests, node:test, no network
+node src/pr.ts ~/some-repo --base <rev>        # package a proven fix as a reviewable PR
+npm test                                        # 77 unit tests, node:test, no network
 ```
 
 ## What it finds
@@ -164,7 +165,7 @@ Step 4 (shipped): the agent gate above — a deterministic brief for an LLM agen
 
 Step 5 (shipped): the remediation loop above — evidence packet, external agent, bounded retries, proof gates, and an honest verification report.
 
-Step 6: **delivery**. Run the loop in an isolated worktree and open a PR for human approval once proven.
+Step 6 (shipped): **delivery**. `pr` packages a proven remediation into a local branch + commit + PR body with evidence/caveats; with `--create` it opens a draft PR when `gh` + remote are available. No auto-merge.
 
 ## Layout
 
