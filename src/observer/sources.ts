@@ -1,13 +1,15 @@
-import type { Inventory, ProviderUsage } from '../types.ts';
+import type { ProviderUsage } from '../types.ts';
 import type { WatchSource } from './types.ts';
 
 /**
  * Watch list built from a scan: every provider with a known spec or
  * changelog URL gets one source. A watch file can add more.
  */
-export function sourcesFromInventory(inventory: Inventory): WatchSource[] {
+export function sourcesFromProviders(
+  providers: readonly ProviderUsage[],
+): WatchSource[] {
   const out: WatchSource[] = [];
-  for (const provider of inventory.providers) {
+  for (const provider of providers) {
     out.push(...sourcesFor(provider));
   }
   return out;

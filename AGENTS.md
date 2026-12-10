@@ -20,13 +20,16 @@ Read this before changing inifore.
 ## Verify before you commit
 
 ```bash
-npm test          # must stay green, 34 tests
+npm test          # must stay green, 48 tests
 node src/cli.ts ~/nerdbot            # scan a real repo, read the output for noise
+node src/contract.ts ~/nerdbot --out /tmp/c   # contracts on a real repo, read for noise
 node src/observe.ts . --watch=https://petstore.swagger.io/v2/swagger.json --baseline /tmp/b.json --update
 ```
 
 ## Roadmap state
 
-Steps 1 (initializer) and 2 (observer) are shipped. Step 3 (contract capture) and step 4 (agent) are planned, see README. Do not start the agent before contracts exist; a fix generator without recorded expectations guesses.
+Steps 1 (initializer), 2 (observer), and 3 (contract capture) are shipped. Step 4 (agent) is planned, see README. Do not start the agent before contracts exist; a fix generator without recorded expectations guesses.
 
 Observer rules: diff functions are pure and never touch the network, only `src/observer/fetchSource.ts` does. The baseline is written by the CLI, never by `observe()`, so a test can assert on the result without touching disk.
+
+Contract rules: capture is line based and pure, no parser. Relative paths like `/chat/completions` carry no provider, so attribution falls back to the file; when both sides are unknown the join still binds, when both are known they must agree.

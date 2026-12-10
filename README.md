@@ -1,12 +1,14 @@
 # inifore
 
-DriftLock **initializer**: point it at any git repo and get two things back, the API inventory and the state of the codebase. No dependencies, no AI, no network. Node 22.18+ runs it as-is.
+DriftLock: point it at any git repo and get the API inventory, watch provider specs and changelogs for drift, and tie each drift event to the code that reads the field. No dependencies, no AI. Node 22.18+ runs it as-is.
 
 ```bash
 node src/cli.ts ~/some-repo                     # summary to stdout
 node src/cli.ts ~/some-repo --out .driftlock    # also write inventory.json + inventory.md
 node src/cli.ts ~/some-repo --skip tests,static # drop directories from the walk
-npm test                                         # 15 unit tests, node:test
+node src/contract.ts ~/some-repo                # record what each call site expects
+node src/observe.ts ~/some-repo --update        # establish the baseline, then diff on a schedule
+npm test                                         # 48 unit tests, node:test, no network
 ```
 
 ## What it finds
@@ -65,13 +67,30 @@ Run it from cron or a systemd timer. The observer never loops on its own.
 
 Exit codes: `0` clean, `1` breaking drift, `2` no sources configured.
 
+## Contract capture
+
+The third stage records what each call site actually reads from a response, so a spec change can be tied to the exact file and line it breaks.
+
+```bash
+node src/contract.ts ~/repo             # writes <repo>/.driftlock/contracts.json
+node src/observe.ts ~/repo              # events now come with IMPACT lines
+```
+
+What it captures, per binding (`data = await res.json()`, `data = response.json()`, `z.object({...})`): the destructured keys, every property chain read off the binding (`user.profile.email`, `choices[0].message.content`), and zod field types. Python and TypeScript/JavaScript are both covered. Provider attribution comes from the URL, import, or host literal nearest the call, with a file level fallback for relative paths like `/chat/completions`.
+
+The observer joins `drift.json` events against these contracts: a removed or retyped field prints `IMPACT <file>:<line> reads .<field> <- <event>` and lands in `drift.json` as an `impacts` array. A contract only binds when its provider agrees with the event's, so a Stripe change never points at a Twilio call site.
+
+```text
+--contracts <file>  contracts path, defaults to <repo>/.driftlock/contracts.json
+```
+
 ## Roadmap
 
 Step 1 (shipped): the initializer above.
 
 Step 2 (shipped): the observer above.
 
-Step 3: **contract capture**. Record the response shape each call site expects, so a change can be tied to the exact code that breaks.
+Step 3 (shipped): contract capture above.
 
 Step 4: **agent**. On confirmed drift, open an isolated copy of the repo, patch the affected call sites, run the tests, and open a PR.
 
@@ -80,11 +99,13 @@ Step 4: **agent**. On confirmed drift, open an isolated copy of the repo, patch 
 ```
 src/cli.ts            scan entry: argument parsing, output writing
 src/observe.ts        observer entry: sources, baseline, exit codes
+src/contract.ts       contract capture entry: bindings and fields
 src/scan.ts           runs the walk plus every detector, groups by provider
 src/walk.ts           dependency and lockfile aware file walk
 src/providers.ts      URL, package, and text to provider attribution
 src/report.ts         console summary and markdown report
 src/detectors/        one file per consumption pattern
 src/observer/         baseline, spec diff, text diff, fetch, orchestration
+src/contract/         call site capture and drift to code matching
 test/                 node:test unit tests, no network
 ```

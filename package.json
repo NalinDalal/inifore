@@ -9,6 +9,7 @@
   "scripts": {
     "scan": "node src/cli.ts",
     "observe": "node src/observe.ts",
+    "contract": "node src/contract.ts",
     "test": "node --test test/"
   },
   "engines": {

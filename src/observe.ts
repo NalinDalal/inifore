@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import type { Contract, Impact } from './contract/types.ts';
+import { matchImpacts } from './contract/match.ts';
 import type { DriftEvent, WatchSource } from './observer/types.ts';
 import { emptyBaseline, parseBaseline, serializeBaseline } from './observer/baseline.ts';
 import { httpFetcher } from './observer/fetchSource.ts';
 import { observe } from './observer/observe.ts';
-import { inferSource, parseWatchFile, sourcesFromInventory } from './observer/sources.ts';
-import type { Inventory } from './types.ts';
+import { inferSource, parseWatchFile, sourcesFromProviders } from './observer/sources.ts';
+import type { ProviderUsage } from './types.ts';
 
 interface CliArgs {
   repo: string;
   watch: WatchSource[];
   baselinePath: string;
+  contractsPath: string;
   outDir: string | null;
   update: boolean;
   quiet: boolean;
@@ -26,6 +29,8 @@ function parseArgs(argv: readonly string[]): CliArgs {
   }
   const baselineIndex = argv.indexOf('--baseline');
   const baselineValue = argv[baselineIndex + 1];
+  const contractsIndex = argv.indexOf('--contracts');
+  const contractsValue = argv[contractsIndex + 1];
   const outIndex = argv.indexOf('--out');
   const outValue = argv[outIndex + 1];
 
@@ -35,6 +40,9 @@ function parseArgs(argv: readonly string[]): CliArgs {
     baselinePath: baselineIndex >= 0 && baselineValue && !baselineValue.startsWith('--')
       ? resolve(baselineValue)
       : join(repo, '.driftlock', 'baseline.json'),
+    contractsPath: contractsIndex >= 0 && contractsValue && !contractsValue.startsWith('--')
+      ? resolve(contractsValue)
+      : join(repo, '.driftlock', 'contracts.json'),
     outDir: outIndex >= 0 && outValue && !outValue.startsWith('--')
       ? resolve(outValue)
       : null,
@@ -51,26 +59,39 @@ async function readIfPresent(path: string): Promise<string | null> {
   }
 }
 
-async function loadInventory(repo: string): Promise<Inventory | null> {
+async function loadProviders(repo: string): Promise<ProviderUsage[]> {
   const text = await readIfPresent(join(repo, '.driftlock', 'inventory.json'));
-  if (!text) return null;
+  if (!text) return [];
   try {
-    return JSON.parse(text) as Inventory;
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || !('providers' in parsed)) {
+      return [];
+    }
+    const providers = parsed.providers;
+    if (!Array.isArray(providers)) return [];
+    return providers.filter(isProviderUsage);
   } catch {
-    return null;
+    return [];
   }
+}
+
+function isProviderUsage(value: unknown): value is ProviderUsage {
+  if (typeof value !== 'object' || value === null) return false;
+  if (!('name' in value) || typeof value.name !== 'string') return false;
+  if (!('findings' in value) || !Array.isArray(value.findings)) return false;
+  return true;
 }
 
 async function main(argv: readonly string[]): Promise<number> {
   const args = parseArgs(argv);
   const driftDir = join(args.repo, '.driftlock');
 
-  const inventory = await loadInventory(args.repo);
+  const providers = await loadProviders(args.repo);
   const fromFile = parseWatchFile(await readIfPresent(join(driftDir, 'watch.json')));
   const sources = dedupe([
     ...args.watch,
     ...fromFile,
-    ...(inventory ? sourcesFromInventory(inventory) : []),
+    ...sourcesFromProviders(providers),
   ]);
 
   if (sources.length === 0) {
@@ -81,6 +102,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
   const baseline = parseBaseline(await readIfPresent(args.baselinePath));
   const result = await observe(sources, baseline, httpFetcher);
+  const impacts = matchImpacts(await loadContracts(args.contractsPath), result.events);
 
   if (result.established.length > 0 && !args.quiet) {
     console.log(`baseline established for ${result.established.length} source(s)`);
@@ -90,6 +112,9 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   for (const event of sortEvents(result.events)) {
     if (!args.quiet) console.log(format(event));
+  }
+  for (const impact of impacts) {
+    if (!args.quiet) console.log(formatImpact(impact));
   }
 
   if (args.update) {
@@ -101,16 +126,41 @@ async function main(argv: readonly string[]): Promise<number> {
   if (args.outDir) {
     await mkdir(args.outDir, { recursive: true });
     const path = join(args.outDir, 'drift.json');
-    await writeFile(path, `${JSON.stringify(result.events, null, 2)}\n`, 'utf8');
+    const payload = JSON.stringify({ events: result.events, impacts }, null, 2);
+    await writeFile(path, `${payload}\n`, 'utf8');
     if (!args.quiet) console.log(`wrote ${path}`);
   }
 
   const breaking = result.events.filter((event) => event.kind === 'breaking').length;
   if (!args.quiet) {
     console.log('');
-    console.log(`${result.events.length} event(s), ${breaking} breaking`);
+    console.log(`${result.events.length} event(s), ${breaking} breaking, ${impacts.length} impact(s)`);
   }
   return breaking > 0 ? 1 : 0;
+}
+
+async function loadContracts(path: string): Promise<Contract[]> {
+  const text = await readIfPresent(path);
+  if (!text) return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || !('contracts' in parsed)) {
+      return [];
+    }
+    const contracts = parsed.contracts;
+    if (!Array.isArray(contracts)) return [];
+    return contracts.filter(isContract);
+  } catch {
+    return [];
+  }
+}
+
+function isContract(value: unknown): value is Contract {
+  if (typeof value !== 'object' || value === null) return false;
+  if (!('file' in value) || typeof value.file !== 'string') return false;
+  if (!('line' in value) || typeof value.line !== 'number') return false;
+  if (!('fields' in value) || !Array.isArray(value.fields)) return false;
+  return true;
 }
 
 function dedupe(sources: readonly WatchSource[]): WatchSource[] {
@@ -134,6 +184,11 @@ function format(event: DriftEvent): string {
     ? ` [${event.before ?? 'none'} -> ${event.after ?? 'none'}]`
     : '';
   return `${event.kind.toUpperCase().padEnd(8)} ${event.source} ${event.path}: ${event.detail}${delta}`;
+}
+
+function formatImpact(impact: Impact): string {
+  return `IMPACT   ${impact.contract.file}:${impact.contract.line} reads .${impact.field.path}`
+    + ` [${impact.confidence}] <- ${impact.event.path}`;
 }
 
 process.exitCode = await main(process.argv.slice(2));
