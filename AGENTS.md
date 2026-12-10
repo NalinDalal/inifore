@@ -20,7 +20,7 @@ Read this before changing inifore.
 ## Verify before you commit
 
 ```bash
-npm test          # must stay green, 77 tests
+npm test          # must stay green, 80 tests
 node src/cli.ts ~/nerdbot            # scan a real repo, read the output for noise
 node src/contract.ts ~/nerdbot --out /tmp/c   # contracts on a real repo, read for noise
 node src/observe.ts . --watch=https://petstore.swagger.io/v2/swagger.json --baseline /tmp/b.json --update

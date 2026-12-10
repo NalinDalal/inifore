@@ -10,6 +10,7 @@
     "scan": "node src/cli.ts",
     "observe": "node src/observe.ts",
     "contract": "node src/contract.ts",
+    "audit": "node src/audit.ts",
     "brief": "node src/brief.ts",
     "prove": "node src/prove.ts",
     "fix": "node src/fix.ts",

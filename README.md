@@ -12,7 +12,8 @@ node src/brief.ts ~/some-repo                   # fix brief for the agent
 node src/prove.ts ~/some-repo --base <rev>      # prove the patch, exit 0 only when proven
 node src/fix.ts ~/some-repo --agent "opencode run" --base <rev>  # autonomous remediation loop
 node src/pr.ts ~/some-repo --base <rev>        # package a proven fix as a reviewable PR
-npm test                                        # 77 unit tests, node:test, no network
+node src/audit.ts ~/some-repo --watch=<spec-url> # stale-code audit against current specs
+npm test                                        # 80 unit tests, node:test, no network
 ```
 
 ## What it finds
