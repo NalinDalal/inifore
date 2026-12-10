@@ -10,7 +10,8 @@ node src/contract.ts ~/some-repo                # record what each call site exp
 node src/observe.ts ~/some-repo --update        # establish the baseline, then diff on a schedule
 node src/brief.ts ~/some-repo                   # fix brief for the agent
 node src/prove.ts ~/some-repo --base <rev>      # prove the patch, exit 0 only when proven
-npm test                                        # 69 unit tests, node:test, no network
+node src/fix.ts ~/some-repo --agent "opencode run" --base <rev>  # autonomous remediation loop
+npm test                                        # 76 unit tests, node:test, no network
 ```
 
 ## What it finds
@@ -113,6 +114,44 @@ Exit codes: `0` proven, `1` a gate failed, `2` proof could not run (no impacts, 
 --quiet        no output, exit code only
 ```
 
+## Remediation loop
+
+`fix` closes the loop: inifore prepares the evidence, an external agent edits the code, and inifore runs the independent gates. The agent never grades its own work.
+
+```bash
+node src/fix.ts ~/repo --prepare                              # write .driftlock/packet.md (no agent)
+node src/fix.ts ~/repo --agent "opencode run" --base <rev>   # agent + tests + proof, bounded retries
+```
+
+Flow:
+1. **Investigate** — build a packet with drift events, impacts, affected source, contracts, existing tests, and a representative new-shape fixture.
+2. **Plan (before implementation)** — the packet states explicit acceptance criteria (suite passes, pre-existing test titles preserved, a discriminating new-shape test exists, red/green/conformance pass, no invented fields).
+3. **Modify** — spawn the agent command in the repo with the packet.
+4. **Execute** — run the test command.
+5. **Evaluate** — run the proof gates.
+6. **Iterate** — on failure, write feedback (test/gate tail) and retry (default 3 rounds).
+7. **Report** — write `.driftlock/remediation.json` with gates, changed files, test-title integrity, and an explicit unverified/caveats section.
+
+Exit codes: `0` proven (gates pass and test integrity preserved), `1` not proven, `2` cannot run (dirty tree, no impacts, suite not green before agent).
+
+### Benchmark (Zendesk purchase_cost, 2026-08-06)
+
+Repo: `~/zendesk-asset-demo` at `67937ba` (pre-fix; only 3 old-shape tests). Change: `purchase_cost` number → `{amount, currency}`.
+
+Command:
+```bash
+node src/fix.ts /tmp/zdemo --watch=http://127.0.0.1:8899/spec.json --agent "opencode run" --base 67937ba --test "node --test test/"
+```
+
+Result (live `opencode run`, 1 round):
+- agent edited `src/report.mjs` and added 2 new-shape tests (old 3 preserved)
+- **red**: base 67937ba failed as required (new-shape tests failed with `[object Object]` vs `$999.99`)
+- **green**: 5/5 passed
+- **conformance**: no invented fields
+- **REMEDIATION PROVEN**
+
+Unverified (reported honestly): no live API call, no type checker, red gate proves discrimination but not which specific base tests failed.
+
 ## Roadmap
 
 Step 1 (shipped): the initializer above.
@@ -123,7 +162,9 @@ Step 3 (shipped): contract capture above.
 
 Step 4 (shipped): the agent gate above — a deterministic brief for an LLM agent, and the red/green/conformance proof.
 
-Step 5: **automation**. Run the brief through an agent in an isolated worktree and open the PR once `prove` returns 0.
+Step 5 (shipped): the remediation loop above — evidence packet, external agent, bounded retries, proof gates, and an honest verification report.
+
+Step 6: **delivery**. Run the loop in an isolated worktree and open a PR for human approval once proven.
 
 ## Layout
 
@@ -133,6 +174,7 @@ src/observe.ts        observer entry: sources, baseline, exit codes
 src/contract.ts       contract capture entry: bindings and fields
 src/brief.ts          fix brief entry: events, contracts, new spec shapes
 src/prove.ts          proof entry: red, green, conformance gates
+src/fix.ts            remediation entry: packet, agent loop, report
 src/scan.ts           runs the walk plus every detector, groups by provider
 src/walk.ts           dependency and lockfile aware file walk
 src/providers.ts      URL, package, and text to provider attribution
@@ -140,6 +182,6 @@ src/report.ts         console summary and markdown report
 src/detectors/        one file per consumption pattern
 src/observer/         baseline, spec diff, text diff, fetch, orchestration
 src/contract/         call site capture and drift to code matching
-src/agent/            pure brief builder and proof evaluation
+src/agent/            pure brief/packet/loop logic + gate/fix orchestration
 test/                 node:test unit tests, no network
 ```

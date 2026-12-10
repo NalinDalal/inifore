@@ -12,6 +12,7 @@
     "contract": "node src/contract.ts",
     "brief": "node src/brief.ts",
     "prove": "node src/prove.ts",
+    "fix": "node src/fix.ts",
     "test": "node --test test/"
   },
   "engines": {

@@ -20,7 +20,7 @@ Read this before changing inifore.
 ## Verify before you commit
 
 ```bash
-npm test          # must stay green, 69 tests
+npm test          # must stay green, 76 tests
 node src/cli.ts ~/nerdbot            # scan a real repo, read the output for noise
 node src/contract.ts ~/nerdbot --out /tmp/c   # contracts on a real repo, read for noise
 node src/observe.ts . --watch=https://petstore.swagger.io/v2/swagger.json --baseline /tmp/b.json --update
@@ -31,11 +31,14 @@ End to end proof lives in `~/zendesk-asset-demo`: a real Zendesk breaking change
 ```bash
 node src/brief.ts ~/zendesk-asset-demo --watch=http://127.0.0.1:8899/spec.json              # 1 task, 7 breaking changes
 node src/prove.ts ~/zendesk-asset-demo --watch=http://127.0.0.1:8899/spec.json --base 67937ba # PROVEN (3/3 gates)
+node src/fix.ts /tmp/zdemo --watch=http://127.0.0.1:8899/spec.json --agent "opencode run" --base 67937ba --test "node --test test/" --allow-dirty
 ```
 
 ## Roadmap state
 
-Steps 1 (initializer), 2 (observer), and 3 (contract capture) are shipped. Step 4 (agent gate) is shipped: `brief` builds the fix brief, `prove` runs the red/green/conformance gates, and the pure logic lives in `src/agent/` with the CLIs kept thin. Step 5 (agent automation, PR) is planned, see README. Do not start step 5 before `prove` exists; an agent without a proof gate ships guesses. The red gate must restore every file it reverts, even when the test run fails.
+Steps 1 (initializer), 2 (observer), and 3 (contract capture) are shipped. Step 4 (agent gate) is shipped: `brief` builds the fix brief, `prove` runs the red/green/conformance gates, and the pure logic lives in `src/agent/` with the CLIs kept thin. Step 5 (remediation loop) is shipped: `fix` writes an evidence packet (acceptance criteria established before implementation), runs an external agent command, feeds failures back, and requires red/green/conformance + test-integrity proof before claiming success. The agent never grades its own work. Step 6 (isolated worktree + PR delivery) is planned, see README.
+
+Fix-loop rules: inifore never calls an LLM (zero-dep); the agent is an external command. The packet is the verification-before-implementation contract. The red gate must restore every file it reverts, even when the test run fails. If correctness cannot be established, report it as unverified — never claim proven.
 
 Observer rules: diff functions are pure and never touch the network, only `src/observer/fetchSource.ts` does. The baseline is written by the CLI, never by `observe()`, so a test can assert on the result without touching disk.
 

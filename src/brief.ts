@@ -2,11 +2,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseObserveArgs } from './observer/args.ts';
-import { bodiesOf, parseBaseline } from './observer/baseline.ts';
 import { httpFetcher } from './observer/fetchSource.ts';
-import { observe } from './observer/observe.ts';
-import { matchImpacts } from './contract/match.ts';
-import { collectSources, loadContracts, readIfPresent } from './store.ts';
+import { gatherDrift } from './agent/gather.ts';
 import { buildBrief } from './agent/brief.ts';
 import type { FixBrief } from './agent/brief.ts';
 
@@ -20,17 +17,12 @@ async function main(argv: readonly string[]): Promise<number> {
   const args = parseObserveArgs(argv);
   const json = argv.includes('--json');
 
-  const sources = await collectSources(args.repo, args.watch);
-  if (sources.length === 0) {
-    console.error('no sources to watch: run `node src/cli.ts <repo> --out .driftlock` first,');
-    console.error('or add .driftlock/watch.json, or pass --watch=<url>');
-    return 2;
+  const drift = await gatherDrift(args, httpFetcher);
+  if (!drift.ok) {
+    console.error(drift.error);
+    return drift.code;
   }
-
-  const baseline = parseBaseline(await readIfPresent(args.baselinePath));
-  const result = await observe(sources, baseline, httpFetcher);
-  const impacts = matchImpacts(await loadContracts(args.contractsPath), result.events);
-  const brief = buildBrief(impacts, bodiesOf(result.next));
+  const brief = buildBrief(drift.context.impacts, drift.context.bodies);
 
   if (args.outDir) {
     await mkdir(args.outDir, { recursive: true });
