@@ -20,11 +20,13 @@ Read this before changing inifore.
 ## Verify before you commit
 
 ```bash
-npm test          # must stay green, 48 tests
+npm test          # must stay green, 53 tests
 node src/cli.ts ~/nerdbot            # scan a real repo, read the output for noise
 node src/contract.ts ~/nerdbot --out /tmp/c   # contracts on a real repo, read for noise
 node src/observe.ts . --watch=https://petstore.swagger.io/v2/swagger.json --baseline /tmp/b.json --update
 ```
+
+End to end proof lives in `~/zendesk-asset-demo`: a real Zendesk breaking change (purchase_cost number to object, 2026-08-06), its spec served locally, and a fix derived only from the IMPACT lines.
 
 ## Roadmap state
 

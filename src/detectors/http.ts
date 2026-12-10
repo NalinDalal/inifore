@@ -3,6 +3,8 @@ import { matchUrl } from '../providers.ts';
 import { isCode, makeFinding } from './shared.ts';
 
 const URL_LITERAL = /https?:\/\/[^\s'"`<>)\]}]+/;
+const LOG_LINE =
+  /\b(?:console|logger|log|debug|trace)\s*\.\s*(?:log|info|warn|error|debug|trace|dir)\s*\(/;
 const PLAIN_CLIENT =
   /(^|[^\w$.])(fetch|got|superagent|node-fetch|undici|XMLHttpRequest)\s*\(/;
 const CHAINED_CLIENT =
@@ -28,6 +30,9 @@ export function detectHttp(files: readonly SourceFile[]): Finding[] {
       const url = line.match(URL_LITERAL)?.[0]?.replace(/[.,;:]+$/, '') ?? null;
 
       if (url && isReserved(url)) return;
+      // Printing a URL is not consuming it; only client calls in log
+      // lines still count, caught by the client branch below.
+      if (url && !client && LOG_LINE.test(line)) return;
       if (url && (client || looksLikeApi(url))) {
         out.push(makeFinding('direct-http', file, number, line, {
           target: url,

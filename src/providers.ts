@@ -49,10 +49,11 @@ const RULES: Rule[] = [
   { meta: provider('Algolia'), match: /algolia/ },
   { meta: provider('Mapbox'), match: /mapbox/ },
   { meta: provider('OpenTelemetry'), match: /opentelemetry|otel/ },
+  { meta: provider('Zendesk', 'https://developer.zendesk.com/api-reference/changelog/changelog'), match: /zendesk/, host: /(^|\.)zendesk\.com$/ },
 ];
 
-function provider(name: string): ProviderMeta {
-  return { name, changelog: '', spec: null };
+function provider(name: string, changelog = '', spec: string | null = null): ProviderMeta {
+  return { name, changelog, spec };
 }
 
 const KNOWN_PACKAGES = new Map<string, ProviderMeta>([
@@ -112,10 +113,18 @@ export function matchText(text: string): string | null {
   return null;
 }
 
-/** Provider names worth watching, used to fill empty changelog fields. */
+/**
+ * Provider names worth watching. Rule metas only carry a name, so a
+ * package entry with the same name donates its changelog and spec URLs;
+ * otherwise a scanned Stripe repo would watch nothing.
+ */
 export function metaFor(name: string): ProviderMeta | null {
-  for (const rule of RULES) {
-    if (rule.meta.name === name) return rule.meta;
-  }
-  return null;
+  const rule = RULES.find((entry) => entry.meta.name === name);
+  if (!rule) return null;
+  const known = [...KNOWN_PACKAGES.values()].find((meta) => meta.name === name);
+  return {
+    name,
+    changelog: rule.meta.changelog || known?.changelog || '',
+    spec: rule.meta.spec ?? known?.spec ?? null,
+  };
 }

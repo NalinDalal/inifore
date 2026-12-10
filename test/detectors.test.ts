@@ -61,6 +61,16 @@ test('direct http: local and versioned endpoints still count', () => {
   assert.equal(findings[0].detail, 'absolute API URL');
 });
 
+test('direct http: printing a url in a log line is not consumption', () => {
+  const findings = detectHttp([
+    file('specs/serve.mjs', "console.log('serving http://127.0.0.1:8899/spec.json');"),
+    file('src/ok.ts', "logger.info(`GET ${'https://api.acme.com/v1/users'}`);"),
+    file('src/call.ts', "await fetch('http://localhost:8080/api');"),
+  ]);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].file, 'src/call.ts');
+});
+
 test('sdk: manifest dependency plus import sites', () => {
   const findings = detectSdk([
     file('package.json', JSON.stringify({

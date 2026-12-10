@@ -187,7 +187,7 @@ function format(event: DriftEvent): string {
 }
 
 function formatImpact(impact: Impact): string {
-  return `IMPACT   ${impact.contract.file}:${impact.contract.line} reads .${impact.field.path}`
+  return `IMPACT   ${impact.contract.file}:${impact.field.line} reads .${impact.field.path}`
     + ` [${impact.confidence}] <- ${impact.event.path}`;
 }
 

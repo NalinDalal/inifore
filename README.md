@@ -8,7 +8,7 @@ node src/cli.ts ~/some-repo --out .driftlock    # also write inventory.json + in
 node src/cli.ts ~/some-repo --skip tests,static # drop directories from the walk
 node src/contract.ts ~/some-repo                # record what each call site expects
 node src/observe.ts ~/some-repo --update        # establish the baseline, then diff on a schedule
-npm test                                         # 48 unit tests, node:test, no network
+npm test                                         # 53 unit tests, node:test, no network
 ```
 
 ## What it finds
