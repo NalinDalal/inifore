@@ -1,0 +1,17 @@
+{
+  "name": "inifore",
+  "version": "0.0.1",
+  "description": "DriftLock initializer: extract an API inventory and codebase state from any git repo.",
+  "type": "module",
+  "bin": {
+    "inifore": "./src/cli.ts"
+  },
+  "scripts": {
+    "scan": "node src/cli.ts",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "license": "MIT"
+}

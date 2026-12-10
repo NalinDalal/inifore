@@ -1,0 +1,113 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { join } from 'node:path';
+import type {
+  Finding,
+  Inventory,
+  Pattern,
+  ProviderUsage,
+  RepoState,
+  ScanOptions,
+} from './types.ts';
+import { walk } from './walk.ts';
+import { metaFor } from './providers.ts';
+import {
+  detectEnv,
+  detectGenerated,
+  detectGraphql,
+  detectHttp,
+  detectRpc,
+  detectSdk,
+  detectStreaming,
+  detectWebhook,
+} from './detectors/index.ts';
+
+const run = promisify(execFile);
+
+const DETECTORS: { pattern: Pattern; run: typeof detectHttp }[] = [
+  { pattern: 'direct-http', run: detectHttp },
+  { pattern: 'sdk', run: detectSdk },
+  { pattern: 'graphql', run: detectGraphql },
+  { pattern: 'webhook', run: detectWebhook },
+  { pattern: 'streaming', run: detectStreaming },
+  { pattern: 'rpc', run: detectRpc },
+  { pattern: 'generated-client', run: detectGenerated },
+  { pattern: 'env-var', run: detectEnv },
+];
+
+/**
+ * Runs every detector over a repo and returns the inventory: what APIs the
+ * code touches, where, and what state the repo was in when we looked.
+ */
+export async function scan(
+  root: string,
+  options: ScanOptions = {},
+): Promise<Inventory> {
+  const files = await walk(root, options);
+  const findings = DETECTORS.flatMap(({ run }) => run(files));
+
+  return {
+    repo: root,
+    scannedAt: new Date().toISOString(),
+    state: await readRepoState(root),
+    filesScanned: files.length,
+    providers: groupByProvider(findings),
+    findings,
+    counts: countByPattern(findings),
+  };
+}
+
+export async function readRepoState(root: string): Promise<RepoState> {
+  try {
+    const head = await git(root, 'rev-parse', 'HEAD');
+    const branch = await git(root, 'branch', '--show-current');
+    const status = await git(root, 'status', '--porcelain');
+    return { head, branch: branch || null, dirty: status.length > 0 };
+  } catch {
+    return { head: null, branch: null, dirty: null };
+  }
+}
+
+async function git(root: string, ...args: string[]): Promise<string> {
+  const { stdout } = await run('git', ['-C', root, ...args]);
+  return stdout.trim();
+}
+
+function groupByProvider(findings: readonly Finding[]): ProviderUsage[] {
+  const groups = new Map<string, ProviderUsage>();
+
+  for (const finding of findings) {
+    if (!finding.provider) continue;
+    let group = groups.get(finding.provider);
+    if (!group) {
+      const meta = metaFor(finding.provider);
+      group = {
+        name: finding.provider,
+        changelog: meta?.changelog || null,
+        spec: meta?.spec || null,
+        patterns: [],
+        findings: [],
+      };
+      groups.set(finding.provider, group);
+    }
+    group.findings.push(finding);
+    if (!group.patterns.includes(finding.pattern)) {
+      group.patterns.push(finding.pattern);
+    }
+  }
+
+  return [...groups.values()].sort((a, b) => b.findings.length - a.findings.length);
+}
+
+function countByPattern(findings: readonly Finding[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const finding of findings) {
+    counts[finding.pattern] = (counts[finding.pattern] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** Default output location, kept out of git. */
+export function defaultOutDir(root: string): string {
+  return join(root, '.driftlock');
+}
