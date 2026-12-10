@@ -1,0 +1,71 @@
+import type { Inventory, ProviderUsage } from '../types.ts';
+import type { WatchSource } from './types.ts';
+
+/**
+ * Watch list built from a scan: every provider with a known spec or
+ * changelog URL gets one source. A watch file can add more.
+ */
+export function sourcesFromInventory(inventory: Inventory): WatchSource[] {
+  const out: WatchSource[] = [];
+  for (const provider of inventory.providers) {
+    out.push(...sourcesFor(provider));
+  }
+  return out;
+}
+
+function sourcesFor(provider: ProviderUsage): WatchSource[] {
+  const out: WatchSource[] = [];
+  if (provider.spec) {
+    out.push({ id: `${provider.name}:spec`, url: provider.spec, kind: 'spec' });
+  }
+  if (provider.changelog) {
+    out.push({
+      id: `${provider.name}:changelog`,
+      url: provider.changelog,
+      kind: 'changelog',
+    });
+  }
+  return out;
+}
+
+/** Reads `.driftlock/watch.json`, an explicit list of URLs to poll. */
+export function parseWatchFile(text: string | null): WatchSource[] {
+  if (!text) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+
+  const out: WatchSource[] = [];
+  for (const entry of parsed) {
+    if (typeof entry === 'string') {
+      out.push(inferSource(entry));
+      continue;
+    }
+    if (!isRecord(entry) || typeof entry.url !== 'string') continue;
+    const id = typeof entry.id === 'string' ? entry.id : entry.url;
+    const kind = entry.kind === 'spec' || entry.kind === 'changelog'
+      ? entry.kind
+      : inferSource(entry.url).kind;
+    out.push({ id, url: entry.url, kind });
+  }
+  return out;
+}
+
+/** Guesses whether a URL points at a machine readable spec or prose. */
+export function inferSource(url: string): WatchSource {
+  const lower = url.toLowerCase();
+  const kind = lower.includes('openapi')
+    || lower.includes('swagger')
+    || lower.endsWith('.json')
+    ? 'spec'
+    : 'changelog';
+  return { id: url, url, kind };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

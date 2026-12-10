@@ -8,6 +8,7 @@
   },
   "scripts": {
     "scan": "node src/cli.ts",
+    "observe": "node src/observe.ts",
     "test": "node --test test/"
   },
   "engines": {

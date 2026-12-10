@@ -33,11 +33,43 @@ The taxonomy follows the DriftLock consumption matrix: the same API is consumed 
 
 `inventory.md` is the human report: counts by pattern, a provider table, then per-provider finding tables.
 
+## Observer
+
+The second stage polls a provider's spec and changelog against a stored baseline.
+
+```bash
+node src/cli.ts ~/repo --out .driftlock     # scan first, so providers are known
+node src/observe.ts ~/repo --update          # establish or refresh the baseline
+node src/observe.ts ~/repo                   # diff against it, exit 1 on breaking
+```
+
+Options:
+
+```text
+--watch=<url>      add a source, kind is inferred from the URL
+--baseline <file>  baseline path, defaults to <repo>/.driftlock/baseline.json
+--out <dir>        write drift.json
+--update           keep the new baseline, without it the run is read only
+--quiet            summary only
+```
+
+Sources come from three places, deduped by id: `--watch`, `.driftlock/watch.json`, and the provider rollup in `inventory.json`. Each source is a conditional GET, so an ETag match skips the diff entirely.
+
+Severity comes from structure, not opinion: a removed endpoint, a changed type, or a newly required request parameter is breaking; a scheduled change in a changelog is a warning; an added optional property is info. Changelog entries are classified by keyword, since prose only carries severity in its wording.
+
+Run it from cron or a systemd timer. The observer never loops on its own.
+
+```cron
+*/30 * * * * cd ~/repo && node ~/inifore/src/observe.ts . --update --out .driftlock
+```
+
+Exit codes: `0` clean, `1` breaking drift, `2` no sources configured.
+
 ## Roadmap
 
 Step 1 (shipped): the initializer above.
 
-Step 2: **observer**. Diff a provider's OpenAPI spec and changelog against a stored baseline on a schedule, and compare live response shapes against the recorded contract.
+Step 2 (shipped): the observer above.
 
 Step 3: **contract capture**. Record the response shape each call site expects, so a change can be tied to the exact code that breaks.
 
@@ -46,11 +78,13 @@ Step 4: **agent**. On confirmed drift, open an isolated copy of the repo, patch 
 ## Layout
 
 ```
-src/cli.ts          argument parsing, output writing
-src/scan.ts         runs the walk plus every detector, groups by provider
-src/walk.ts         dependency and lockfile aware file walk
-src/providers.ts    URL, package, and text to provider attribution
-src/report.ts       console summary and markdown report
-src/detectors/      one file per consumption pattern
-test/               node:test unit tests
+src/cli.ts            scan entry: argument parsing, output writing
+src/observe.ts        observer entry: sources, baseline, exit codes
+src/scan.ts           runs the walk plus every detector, groups by provider
+src/walk.ts           dependency and lockfile aware file walk
+src/providers.ts      URL, package, and text to provider attribution
+src/report.ts         console summary and markdown report
+src/detectors/        one file per consumption pattern
+src/observer/         baseline, spec diff, text diff, fetch, orchestration
+test/                 node:test unit tests, no network
 ```
