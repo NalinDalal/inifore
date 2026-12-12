@@ -27,7 +27,7 @@ export async function gatherDrift(
   args: ObserveArgs,
   fetcher: Fetcher,
 ): Promise<DriftStatus> {
-  const sources = await collectSources(args.repo, args.watch);
+  const sources = await collectSources(args.repo, args.watch, { watchOnly: args.watchOnly });
   if (sources.length === 0) {
     return {
       ok: false,

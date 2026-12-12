@@ -63,7 +63,9 @@ export async function loadProviders(repo: string): Promise<ProviderUsage[]> {
 export async function collectSources(
   repo: string,
   watch: readonly WatchSource[] = [],
+  options: { watchOnly?: boolean } = {},
 ): Promise<WatchSource[]> {
+  if (options.watchOnly) return dedupeSources([...watch]);
   const providers = await loadProviders(repo);
   const fromFile = parseWatchFile(await readIfPresent(join(repo, '.driftlock', 'watch.json')));
   return dedupeSources([...watch, ...fromFile, ...sourcesFromProviders(providers)]);

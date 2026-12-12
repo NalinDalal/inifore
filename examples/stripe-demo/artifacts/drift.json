@@ -1,0 +1,70 @@
+{
+  "events": [
+    {
+      "source": "http://127.0.0.1:8899/spec.json",
+      "kind": "breaking",
+      "category": "schema",
+      "path": "GET /v1/invoices 200.data[].amount_paid",
+      "before": "integer",
+      "after": "object",
+      "detail": "type changed"
+    },
+    {
+      "source": "http://127.0.0.1:8899/spec.json",
+      "kind": "info",
+      "category": "schema",
+      "path": "GET /v1/invoices 200.data[].amount_paid.amount",
+      "before": null,
+      "after": "integer",
+      "detail": "response property added"
+    },
+    {
+      "source": "http://127.0.0.1:8899/spec.json",
+      "kind": "info",
+      "category": "schema",
+      "path": "GET /v1/invoices 200.data[].amount_paid.currency",
+      "before": null,
+      "after": "string",
+      "detail": "response property added"
+    }
+  ],
+  "impacts": [
+    {
+      "event": {
+        "source": "http://127.0.0.1:8899/spec.json",
+        "kind": "breaking",
+        "category": "schema",
+        "path": "GET /v1/invoices 200.data[].amount_paid",
+        "before": "integer",
+        "after": "object",
+        "detail": "type changed"
+      },
+      "contract": {
+        "file": "src/invoice.mjs",
+        "line": 11,
+        "source": "property-access",
+        "provider": "Stripe",
+        "target": "https://api.stripe.com/v1/invoices",
+        "snippet": "const data = await res.json();",
+        "fields": [
+          {
+            "path": "data[0].id",
+            "type": "unknown",
+            "line": 12
+          },
+          {
+            "path": "data[0].amount_paid",
+            "type": "unknown",
+            "line": 12
+          }
+        ]
+      },
+      "field": {
+        "path": "data[0].amount_paid",
+        "type": "unknown",
+        "line": 12
+      },
+      "confidence": "field"
+    }
+  ]
+}

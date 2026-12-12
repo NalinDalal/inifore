@@ -11,6 +11,7 @@ import { buildInvestigationPacket, makeRecord, normalizeDecision, parseDecision,
 import { buildTriagePacket, fallbackTriage, parseTriagePlan } from './agent/triage.ts';
 import type { TriagePlan } from './agent/triage.ts';
 import { parseObserveArgs } from './observer/args.ts';
+import { runAgentCommand } from './agent/invoke.ts';
 import { runFix } from './agent/fixRun.ts';
 
 interface Args {
@@ -131,13 +132,14 @@ async function runTriage(events: readonly NormalizedChangeEvent[], args: Args): 
     `Packet: ${packetPath}`,
     `Write the triage JSON to: ${outPath}`,
   ].join('\n');
-  const code = await runShell(args.agent, prompt, process.cwd());
-  if (code !== 0) return { ...fallbackTriage(events), summary: `Agent triage failed (exit ${code}); used deterministic fallback.` };
+  const run = await runAgentCommand(args.agent, prompt, process.cwd(), join(args.outDir, 'triage.agent.log'));
+  const note = run.timedOut ? `timed out after ${run.durationMs}ms` : `exit ${run.exit}`;
+  if (run.exit !== 0 || run.timedOut) return { ...fallbackTriage(events), summary: `Agent triage failed (${note}); used deterministic fallback.` };
   try {
     const plan = parseTriagePlan(await readFile(outPath, 'utf8'));
     if (plan) return { ...plan, model: args.model ?? undefined };
   } catch { /* fall through */ }
-  return { ...fallbackTriage(events), summary: 'Agent triage output missing/invalid; used deterministic fallback.' };
+  return { ...fallbackTriage(events), summary: `Agent triage output missing/invalid (${note}); used deterministic fallback.` };
 }
 
 function selectEvents(events: readonly NormalizedChangeEvent[], triage: TriagePlan): NormalizedChangeEvent[] {
@@ -152,6 +154,8 @@ function selectEvents(events: readonly NormalizedChangeEvent[], triage: TriagePl
 async function runAgentDecision(repo: RepoMapping, event: NormalizedChangeEvent, agent: string, outDir: string): Promise<InvestigationDecision> {
   const decisionPath = join(outDir, `${safe(event.id)}.${safe(repo.name)}.decision.json`);
   const packetPath = join(outDir, `${safe(event.id)}.${safe(repo.name)}.packet.json`);
+  const logPath = join(outDir, `${safe(event.id)}.${safe(repo.name)}.agent.log`);
+  const metaPath = join(outDir, `${safe(event.id)}.${safe(repo.name)}.run.json`);
   const packet = buildInvestigationPacket(repo, event, decisionPath);
   await writeFile(packetPath, `${JSON.stringify(packet, null, 2)}\n`, 'utf8');
   const prompt = [
@@ -161,10 +165,16 @@ async function runAgentDecision(repo: RepoMapping, event: NormalizedChangeEvent,
     `Write the decision JSON to: ${decisionPath}`,
     'Only classify as affected when the cited evidence shows a real impact. Otherwise use potentially_affected or not_affected.',
   ].join('\n');
-  const code = await runShell(agent, prompt, repo.path);
-  if (code !== 0) return { repo: repo.name, eventId: event.id, provider: event.provider, classification: 'potentially_affected', confidence: 'low', summary: `Investigation agent exited with code ${code}; manual review required.`, citations: event.citations, impactedFiles: [], nextAction: 'monitor' };
-  try { const parsed = parseDecision(await readFile(decisionPath, 'utf8')); if (parsed) return parsed; } catch { /* */ }
-  return { repo: repo.name, eventId: event.id, provider: event.provider, classification: 'potentially_affected', confidence: 'low', summary: 'Investigation agent did not produce a valid decision file; manual review required.', citations: event.citations, impactedFiles: [], nextAction: 'monitor' };
+  const run = await runAgentCommand(agent, prompt, repo.path, logPath);
+  let decision: InvestigationDecision | null = null;
+  try { decision = parseDecision(await readFile(decisionPath, 'utf8')); } catch { /* no decision */ }
+  await writeFile(metaPath, `${JSON.stringify({ agent, exit: run.exit, timedOut: run.timedOut, durationMs: run.durationMs, logPath, decisionPath, decisionFound: decision !== null }, null, 2)}\n`, 'utf8');
+  if (decision) {
+    if (run.exit !== 0 || run.timedOut) console.log(`  note: agent exited code=${run.exit} timedOut=${run.timedOut}; using valid decision artifact`);
+    return decision;
+  }
+  const reason = run.timedOut ? `Investigation agent timed out after ${run.durationMs}ms; no valid decision file.` : `Investigation agent exited with code ${run.exit}; no valid decision file.`;
+  return { repo: repo.name, eventId: event.id, provider: event.provider, classification: 'potentially_affected', confidence: 'low', summary: `${reason} Manual review required. (log: ${logPath})`, citations: event.citations, impactedFiles: [], nextAction: 'monitor' };
 }
 
 async function runRemediation(repo: RepoMapping, event: NormalizedChangeEvent, args: Args, decision: InvestigationDecision): Promise<number> {

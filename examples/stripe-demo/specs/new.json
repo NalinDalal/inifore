@@ -1,0 +1,44 @@
+{
+  "openapi": "3.0.0",
+  "info": { "title": "Stripe API (demo slice)", "version": "2026-08-01" },
+  "paths": {
+    "/v1/invoices": {
+      "get": {
+        "operationId": "ListInvoices",
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "amount_paid"],
+                        "properties": {
+                          "id": { "type": "string" },
+                          "amount_paid": {
+                            "type": "object",
+                            "description": "Amount paid as money object.",
+                            "required": ["amount", "currency"],
+                            "properties": {
+                              "amount": { "type": "integer" },
+                              "currency": { "type": "string" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

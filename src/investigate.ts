@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { buildInvestigationPacket, makeRecord, normalizeDecision, parseDecision, renderInvestigationMarkdown, shouldRemediate } from './agent/investigate.ts';
+import { runAgentCommand } from './agent/invoke.ts';
 import type { InvestigationDecision, NormalizedChangeEvent, RepoMapping } from './observer/types.ts';
 import { httpFetcher } from './observer/fetchSource.ts';
 import { parseObserveArgs } from './observer/args.ts';
@@ -147,6 +148,8 @@ function fallbackDecision(repo: RepoMapping, event: NormalizedChangeEvent): Inve
 async function runAgentDecision(repo: RepoMapping, event: NormalizedChangeEvent, agent: string, outDir: string): Promise<InvestigationDecision> {
   const decisionPath = join(outDir, `${safe(event.id)}.${safe(repo.name)}.decision.json`);
   const packetPath = join(outDir, `${safe(event.id)}.${safe(repo.name)}.packet.json`);
+  const logPath = join(outDir, `${safe(event.id)}.${safe(repo.name)}.agent.log`);
+  const metaPath = join(outDir, `${safe(event.id)}.${safe(repo.name)}.run.json`);
   const packet = buildInvestigationPacket(repo, event, decisionPath);
   await writeFile(packetPath, `${JSON.stringify(packet, null, 2)}\n`, 'utf8');
   const prompt = [
@@ -157,23 +160,25 @@ async function runAgentDecision(repo: RepoMapping, event: NormalizedChangeEvent,
     'Only classify as affected when the cited evidence shows a real impact. Otherwise use potentially_affected or not_affected.',
   ].join('\n');
 
-  const code = await runShell(agent, prompt, repo.path);
-  if (code !== 0) {
-    return {
-      repo: repo.name, eventId: event.id, provider: event.provider,
-      classification: 'potentially_affected', confidence: 'low',
-      summary: `Investigation agent exited with code ${code}; manual review required.`,
-      citations: event.citations, impactedFiles: [], nextAction: 'monitor',
-    };
+  const run = await runAgentCommand(agent, prompt, repo.path, logPath);
+  let decision: InvestigationDecision | null = null;
+  try { decision = parseDecision(await readFile(decisionPath, 'utf8')); } catch { /* no decision */ }
+  const meta = { agent, exit: run.exit, timedOut: run.timedOut, durationMs: run.durationMs, logPath, decisionPath, decisionFound: decision !== null };
+  await writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+
+  if (decision) {
+    if (run.exit !== 0 || run.timedOut) {
+      console.log(`  note: agent exited code=${run.exit} timedOut=${run.timedOut}; using valid decision artifact`);
+    }
+    return decision;
   }
-  try {
-    const parsed = parseDecision(await readFile(decisionPath, 'utf8'));
-    if (parsed) return parsed;
-  } catch { /* fall through */ }
+  const reason = run.timedOut
+    ? `Investigation agent timed out after ${run.durationMs}ms; no valid decision file.`
+    : `Investigation agent exited with code ${run.exit}; no valid decision file.`;
   return {
     repo: repo.name, eventId: event.id, provider: event.provider,
     classification: 'potentially_affected', confidence: 'low',
-    summary: 'Investigation agent did not produce a valid decision file; manual review required.',
+    summary: `${reason} Manual review required. (log: ${logPath})`,
     citations: event.citations, impactedFiles: [], nextAction: 'monitor',
   };
 }

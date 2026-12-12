@@ -1,0 +1,33 @@
+{
+  "tasks": [
+    {
+      "file": "src/invoice.mjs",
+      "line": 12,
+      "reads": "data[0].amount_paid",
+      "confidence": "field",
+      "provider": "Stripe",
+      "changes": [
+        {
+          "kind": "breaking",
+          "source": "http://127.0.0.1:8899/spec.json",
+          "endpoint": "GET /v1/invoices",
+          "eventPath": "GET /v1/invoices 200.data[].amount_paid",
+          "before": "integer",
+          "after": "object",
+          "detail": "type changed"
+        }
+      ],
+      "newType": "object",
+      "newProperties": [
+        {
+          "name": "amount",
+          "type": "integer"
+        },
+        {
+          "name": "currency",
+          "type": "string"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# Limitations (current)
+
+## Not production-proven
+
+- Agentic localization is **not** production-validated. Real-agent blind benchmark (Gemini 3 Flash via OpenCode) scored 3/3 on a small synthetic set (direct, indirect helper, unrelated same-name). This is encouraging but not statistically meaningful.
+- No real customer repository / real provider change end-to-end run with a real agent has been completed as a design-partner artifact.
+- Automated runtime/telemetry monitoring is not implemented (runtime is a supported evidence signal via manual ingestion only).
+
+## Known technical limits
+
+- **Static contract capture is line-based** (regex). It can miss indirect dataflow/aliases across helpers. Agentic investigation is intended to compensate, but that capability is unproven at scale.
+- **Provider/spec matching can be noisy/mismatched.** Repo provider rollup may pull real changelog pages (HTML noise) unless `--watch-only` is used for targeted runs.
+- **Agent runtime reliability:** OpenCode/Gemini free tier hit rate/quota limits (5/min, 20/day observed) and one run hung after producing a valid decision; process was terminated.
+- **Cost telemetry is partial.** DriftLock records duration/model/exit/log paths; token/USD cost depends on agent CLI reporting (`opencode stats`) and was not fully captured.
+- **Fix proof is scoped:** red/green/conformance + test-title integrity. It does not prove live API behavior, type-check correctness, or that the red gate fails for the intended specific tests only.
+- **PR creation** is local by default; draft PR opening requires remote + `gh` and was not demonstrated in this environment.
+
+## Safety caveats
+
+- A deterministic gate cannot rescue a wrong but structurally valid `not_affected` decision (false negative). This is the main product risk.
+- Human review is mandatory before merge/deploy.
+- Do not treat `REMEDIATION PROVEN` as production safety; it means the defined gates passed.

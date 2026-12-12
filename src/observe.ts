@@ -14,7 +14,7 @@ async function main(argv: readonly string[]): Promise<number> {
   const args = parseObserveArgs(argv);
   const driftDir = join(args.repo, '.driftlock');
 
-  const sources = await collectSources(args.repo, args.watch);
+  const sources = await collectSources(args.repo, args.watch, { watchOnly: args.watchOnly });
 
   if (sources.length === 0) {
     console.error('no sources to watch: run `node src/cli.ts <repo> --out .driftlock` first,');

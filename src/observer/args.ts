@@ -10,6 +10,7 @@ export interface ObserveArgs {
   outDir: string | null;
   update: boolean;
   quiet: boolean;
+  watchOnly: boolean;
 }
 
 /**
@@ -44,5 +45,6 @@ export function parseObserveArgs(argv: readonly string[]): ObserveArgs {
       : null,
     update: argv.includes('--update'),
     quiet: argv.includes('--quiet'),
+    watchOnly: argv.includes('--watch-only'),
   };
 }
