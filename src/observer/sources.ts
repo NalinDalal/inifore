@@ -49,7 +49,7 @@ export function parseWatchFile(text: string | null): WatchSource[] {
     }
     if (!isRecord(entry) || typeof entry.url !== 'string') continue;
     const id = typeof entry.id === 'string' ? entry.id : entry.url;
-    const kind = entry.kind === 'spec' || entry.kind === 'changelog'
+    const kind = isSourceKind(entry.kind)
       ? entry.kind
       : inferSource(entry.url).kind;
     out.push({ id, url: entry.url, kind });
@@ -72,12 +72,20 @@ export function dedupeSources(sources: readonly WatchSource[]): WatchSource[] {
 /** Guesses whether a URL points at a machine readable spec or prose. */
 export function inferSource(url: string): WatchSource {
   const lower = url.toLowerCase();
-  const kind = lower.includes('openapi')
-    || lower.includes('swagger')
-    || lower.endsWith('.json')
-    ? 'spec'
-    : 'changelog';
+  const kind = inferKind(lower);
   return { id: url, url, kind };
+}
+
+function inferKind(lower: string): WatchSource['kind'] {
+  if (lower.includes('/releases') || lower.includes('github.com/repos/')) return 'release';
+  if (lower.includes('openapi') || lower.includes('swagger') || lower.endsWith('.json')) return 'spec';
+  if (lower.includes('changelog') || lower.includes('release-notes')) return 'changelog';
+  if (lower.includes('/docs') || lower.includes('documentation')) return 'docs';
+  return 'changelog';
+}
+
+function isSourceKind(value: unknown): value is WatchSource['kind'] {
+  return value === 'spec' || value === 'changelog' || value === 'docs' || value === 'release';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
