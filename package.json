@@ -15,10 +15,11 @@
     "prove": "node src/prove.ts",
     "fix": "node src/fix.ts",
     "pr": "node src/pr.ts",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "web": "node src/web/server.ts"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=24.0.0"
   },
   "license": "MIT"
 }

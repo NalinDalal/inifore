@@ -1,0 +1,185 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Database, DriftRow, InvestigationRow, RepoRow } from '../db.ts';
+import type { WebConfig } from '../config.ts';
+import { newId, nowIso } from '../db.ts';
+import { runAgentCommand } from '../../agent/invoke.ts';
+import {
+  buildInvestigationPacket,
+  normalizeDecision,
+  parseDecision,
+} from '../../agent/investigate.ts';
+import type { InvestigationDecision } from '../../observer/types.ts';
+import { ensureWorkspace } from '../workspaces.ts';
+import { parseChangeEvent, parseImpacts, repoMapping, verifyLocations, fieldTail } from './shared.ts';
+
+export interface InvestigateDeps {
+  db: Database;
+  config: WebConfig;
+  /** Per-account override; falls back to the server environment. */
+  agentCmd?: string | null;
+}
+
+export interface InvestigateResult {
+  investigationId: string;
+  status: InvestigationRow['status'];
+  classification: string | null;
+  confidence: string | null;
+  impactedFiles: number;
+  deterministicImpacts: number;
+}
+
+function fallbackDecision(
+  reason: string,
+  repo: RepoRow,
+  event: NonNullable<ReturnType<typeof parseChangeEvent>>,
+): InvestigationDecision {
+  return {
+    repo: repo.full_name,
+    eventId: event.id,
+    provider: event.provider,
+    classification: 'potentially_affected',
+    confidence: 'low',
+    summary: reason,
+    citations: event.citations,
+    impactedFiles: [],
+    nextAction: 'monitor',
+  };
+}
+
+/**
+ * Runs the existing investigation contract for one drift event. A structurally
+ * valid decision is accepted even if the agent process exits non-zero; a
+ * missing decision fails safe and never unlocks remediation.
+ */
+export async function investigateDrift(
+  deps: InvestigateDeps,
+  drift: DriftRow,
+  repo: RepoRow,
+  report: (progress: number, message: string) => void,
+): Promise<InvestigateResult> {
+  const { db, config } = deps;
+  const agentCmd = deps.agentCmd ?? config.agentCmd;
+  const event = parseChangeEvent(drift.payload);
+  if (!event) throw new Error('stored drift event is malformed');
+  const impacts = parseImpacts(drift.impacts);
+
+  const existing = db.prepare('SELECT * FROM investigations WHERE drift_id = ?').get(drift.id);
+  const investigationId = existing ? String(existing.id) : newId('inv');
+  const createdAt = existing ? String(existing.created_at) : nowIso();
+  if (existing) {
+    db.prepare(`
+      UPDATE investigations SET status = 'running', error = NULL, started_at = ?, finished_at = NULL,
+        decision = NULL, classification = NULL, confidence = NULL, summary = NULL, impacted_files = '[]', verified_locations = '[]'
+      WHERE id = ?
+    `).run(nowIso(), investigationId);
+  } else {
+    db.prepare(`
+      INSERT INTO investigations (id, drift_id, repo_id, user_id, status, impacted_files, verified_locations, created_at, started_at)
+      VALUES (?, ?, ?, ?, 'running', '[]', '[]', ?, ?)
+    `).run(investigationId, drift.id, repo.id, repo.user_id, createdAt, nowIso());
+  }
+  const dir = join(config.dataDir, 'runs', repo.id, drift.id);
+  await mkdir(dir, { recursive: true });
+  const packetPath = join(dir, 'packet.json');
+  const decisionPath = join(dir, 'decision.json');
+  const logPath = join(dir, 'agent.log');
+  const metaPath = join(dir, 'run.json');
+
+  const packet = buildInvestigationPacket(repoMapping(repo), event, decisionPath);
+  await writeFile(packetPath, `${JSON.stringify(packet, null, 2)}\n`, 'utf8');
+
+  let decision: InvestigationDecision | null = null;
+  let agentExit: number | null = null;
+  let timedOut = false;
+  let durationMs = 0;
+  const reasons: string[] = [];
+
+  if (agentCmd) {
+    report(20, 'agent is reading the repository');
+    const prompt = [
+      'Read the investigation packet and determine whether this provider change affects the repository.',
+      `Packet: ${packetPath}`,
+      `Repository: ${repo.workspace}`,
+      `Write the decision JSON to: ${decisionPath}`,
+      'Only classify as affected when the cited evidence shows a real impact. Otherwise use potentially_affected or not_affected.',
+      'Cite files as repository-relative paths with an optional line number (for example src/client.ts:42).',
+    ].join('\n');
+    const run = await runAgentCommand(agentCmd, prompt, repo.workspace, logPath, config.agentTimeoutMs);
+    agentExit = run.exit;
+    timedOut = run.timedOut;
+    durationMs = run.durationMs;
+    report(70, 'validating the agent decision');
+    try {
+      decision = parseDecision(await readFile(decisionPath, 'utf8'));
+    } catch {
+      decision = null;
+    }
+  } else {
+    reasons.push('No investigation agent is configured. Deterministic evidence is shown, but the impact is not classified.');
+  }
+
+  const normalized = decision
+    ? normalizeDecision(decision, repoMapping(repo), event)
+    : fallbackDecision(
+      reasons[0] ?? `Investigation agent ${timedOut ? 'timed out' : `exited ${agentExit ?? 'via signal'}`} without a valid decision. Manual review required.`,
+      repo,
+      event,
+    );
+
+  const field = impacts.length > 0 ? fieldTail(impacts[0].field.path) : fieldTail(event.drift[0]?.path ?? '');
+  const verified = await verifyLocations(repo.workspace, normalized.impactedFiles, field);
+  const citationSet = new Set(event.citations);
+  const unknownCitations = normalized.citations.filter((citation) => !citationSet.has(citation) && !/^https?:\/\//.test(citation));
+  const status: InvestigationRow['status'] = decision ? 'succeeded' : 'needs_review';
+
+  const runMeta = {
+    agent: agentCmd,
+    exit: agentExit,
+    timedOut,
+    durationMs,
+    decisionFound: decision !== null,
+    deterministicImpacts: impacts.length,
+    deterministicFiles: [...new Set(impacts.map((impact) => impact.contract.file))],
+    conflict: decision !== null && normalized.classification === 'not_affected' && impacts.length > 0,
+    citationsUnknown: unknownCitations,
+    model: agentCmd ? extractModel(agentCmd) : null,
+  };
+  await writeFile(metaPath, `${JSON.stringify(runMeta, null, 2)}\n`, 'utf8');
+
+  db.prepare(`
+    UPDATE investigations SET status = ?, classification = ?, confidence = ?, summary = ?,
+      impacted_files = ?, decision = ?, packet_path = ?, log_path = ?, run_meta = ?,
+      verified_locations = ?, error = ?, finished_at = ?
+    WHERE id = ?
+  `).run(
+    status,
+    normalized.classification,
+    normalized.confidence,
+    normalized.summary,
+    JSON.stringify(normalized.impactedFiles),
+    JSON.stringify(normalized),
+    packetPath,
+    decision ? logPath : null,
+    JSON.stringify(runMeta),
+    JSON.stringify(verified),
+    decision ? (timedOut ? 'agent timed out but produced a valid decision' : null) : (reasons[0] ?? null),
+    nowIso(),
+    investigationId,
+  );
+
+  report(95, 'recording investigation');
+  return {
+    investigationId,
+    status,
+    classification: normalized.classification,
+    confidence: normalized.confidence,
+    impactedFiles: verified.filter((entry) => entry.verified).length,
+    deterministicImpacts: impacts.length,
+  };
+}
+
+function extractModel(command: string): string | null {
+  const match = /(?:^|\s)(?:-m|--model)[=\s]+([^\s]+)/.exec(command);
+  return match ? match[1] : null;
+}

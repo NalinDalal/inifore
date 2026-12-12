@@ -30,6 +30,16 @@ node --experimental-strip-types scripts/demo-e2e.mjs --agent "opencode run -m go
 
 See [DEMO.md](DEMO.md).
 
+## Web app
+
+The same engine behind a browser workspace: sign in, connect a repository, read the change feed and investigation, review proof, and open a draft pull request.
+
+```bash
+npm run web        # node src/web/server.ts
+```
+
+For a local evaluation, set `DRIFTLOCK_ALLOW_LOCAL_AUTH=1` and `DRIFTLOCK_ALLOW_LOCAL_REPOS=1`. Real installs and pull requests need the GitHub App variables listed in [WEB.md](WEB.md), which also documents the exact App permissions, the durable job model, and what is verified versus not yet verified against live GitHub.
+
 ## Core commands
 
 ```bash
@@ -67,6 +77,7 @@ MVP prototype with a working E2E demo and initial real-agent localization benchm
 ## Docs
 
 - [DEMO.md](DEMO.md)
+- [WEB.md](WEB.md)
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [COSTS.md](COSTS.md)
 - [LIMITATIONS.md](LIMITATIONS.md)

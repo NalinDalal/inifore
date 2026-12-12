@@ -20,7 +20,7 @@ Read this before changing inifore.
 ## Verify before you commit
 
 ```bash
-npm test          # must stay green, 80 tests
+npm test          # must stay green, 112 tests
 node src/cli.ts ~/nerdbot            # scan a real repo, read the output for noise
 node src/contract.ts ~/nerdbot --out /tmp/c   # contracts on a real repo, read for noise
 node src/observe.ts . --watch=https://petstore.swagger.io/v2/swagger.json --baseline /tmp/b.json --update
@@ -43,3 +43,7 @@ Fix-loop rules: inifore never calls an LLM (zero-dep); the agent is an external 
 Observer rules: diff functions are pure and never touch the network, only `src/observer/fetchSource.ts` does. The baseline is written by the CLI, never by `observe()`, so a test can assert on the result without touching disk.
 
 Contract rules: capture is line based and pure, no parser. Relative paths like `/chat/completions` carry no provider, so attribution falls back to the file; when both sides are unknown the join still binds, when both are known they must agree.
+
+Step 7 (web app) is shipped: `src/web/` is a server-rendered, zero-dependency workspace over the same engine. `app.ts` routes, `worker.ts` jobs, `pipeline/` orchestration, `views/` HTML. The acceptance test in `test/web-e2e.test.ts` runs the whole path over HTTP with a real checkout and a locally served spec; live GitHub install/OAuth/draft-PR creation is implemented but not yet verified against GitHub itself (no App credentials in this environment).
+
+Web rules: the web layer never re-implements detection, matching, or proof — it calls `src/scan.ts`, `src/contract/`, `src/agent/`, and the existing CLIs' modules. Every query is scoped by `user_id`; an id alone must never reach another account's data. Jobs are durable rows: sync and PR refresh may retry, investigation/remediation/PR creation are one-shot, and a startup recovery must mark interrupted one-shot work failed rather than phantom-running. Never report success before the gates return proven. Local auth and local repositories are opt-in via `DRIFTLOCK_ALLOW_LOCAL_AUTH` / `DRIFTLOCK_ALLOW_LOCAL_REPOS` and must stay off in production. GitHub webhooks are rejected without a valid HMAC, and OAuth tokens are encrypted at rest with `DRIFTLOCK_SECRET`.

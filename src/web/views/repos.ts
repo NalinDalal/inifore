@@ -1,0 +1,196 @@
+import type { RepoSourceRow } from '../db.ts';
+import type { RepoSummary } from '../queries.ts';
+import type { GithubInstallation, GithubRepoSummary } from '../github.ts';
+import { badge, emptyState, escapeHtml, pageHeader, timeAgo } from './layout.ts';
+import { providerChips } from './common.ts';
+
+export interface ReposInput {
+  repos: RepoSummary[];
+  csrf: string;
+  githubReady: boolean;
+  githubMissing: string[];
+  allowLocalRepos: boolean;
+  installations: GithubInstallation[];
+  githubRepos: GithubRepoSummary[] | null;
+  githubError: string | null;
+  signedInWithGithub: boolean;
+}
+
+export function renderRepos(input: ReposInput): string {
+  const existing = new Set(input.repos.map((summary) => summary.repo.full_name));
+
+  const repoRows = input.repos.length === 0
+    ? null
+    : `<section class="panel"><div class="table-wrap"><table>
+        <thead><tr><th>Repository</th><th>Source</th><th>Providers</th><th>Sources</th><th>Last sync</th><th class="right">Changes</th></tr></thead>
+        <tbody>${input.repos.map((summary) => `<tr>
+          <td><div class="primary"><a href="/repos/${escapeHtml(summary.repo.id)}">${escapeHtml(summary.repo.full_name)}</a></div><div class="secondary">${escapeHtml(summary.repo.default_branch ?? 'main')} · ${summary.repo.monitoring === 1 ? 'monitoring' : 'paused'}</div></td>
+          <td>${summary.repo.source === 'github' ? badge('GitHub', 'neutral') : badge('local', 'info')}</td>
+          <td>${providerChips(summary.providers)}</td>
+          <td class="secondary">${summary.sources}</td>
+          <td class="secondary nowrap">${escapeHtml(timeAgo(summary.repo.last_synced_at))}${summary.repo.last_sync_status === 'degraded' ? ` ${badge('degraded', 'warn')}` : ''}${summary.repo.last_sync_status === 'error' ? ` ${badge('error', 'danger')}` : ''}</td>
+          <td class="right">${summary.breaking > 0 ? `<span class="danger-text strong">${summary.breaking} breaking</span>` : `${summary.changes} total`}</td>
+        </tr>`).join('')}</tbody>
+      </table></div></section>`;
+
+  const githubPanel = !input.githubReady
+    ? `<section class="panel">
+        <div class="panel-head"><h2>GitHub</h2>${badge('not configured', 'warn')}</div>
+        <div class="panel-body small">
+          <p class="muted" style="margin-bottom:10px">This server has no GitHub App yet, so it cannot install, clone, or open pull requests. The App credentials are server environment variables; nothing here asks for a personal access token.</p>
+          <p class="muted">Missing: <span class="mono">${input.githubMissing.map(escapeHtml).join(', ') || 'GITHUB_APP_*'}</span></p>
+          <p style="margin-top:10px"><a href="/settings">Read the setup guide →</a></p>
+        </div>
+      </section>`
+    : `<section class="panel">
+        <div class="panel-head"><h2>GitHub</h2>${badge('App configured', 'ok')}</div>
+        <div class="panel-body stack">
+          ${input.installations.length === 0
+            ? `<p class="small muted">The App is not installed on any account yet. Install it, choose repositories, and GitHub will return here.</p>
+               <div><a class="btn btn-primary" href="/github/install">Install GitHub App</a></div>`
+            : `<p class="small muted">Installed on ${input.installations.map((installation) => `<span class="mono">${escapeHtml(installation.accountLogin)}</span>`).join(', ')}.</p>
+               <div><a class="btn" href="/github/install">Manage installation on GitHub</a></div>`}
+          ${input.githubError ? `<p class="notice notice-danger small">${escapeHtml(input.githubError)}</p>` : ''}
+          ${input.githubRepos === null
+            ? (input.signedInWithGithub
+              ? `<p class="small muted">Repository list unavailable. Reload to try again.</p>`
+              : `<p class="small muted">Sign in with GitHub to list the repositories this installation can access.</p><div><a class="btn" href="/auth/github?next=/repos">Sign in with GitHub</a></div>`)
+            : input.githubRepos.length === 0
+              ? `<p class="small muted">No repositories are available to this installation. Add repositories in the GitHub App settings.</p>`
+              : `<div><div class="section-head"><h3>Available repositories</h3><span class="tiny muted">${input.githubRepos.length}</span></div>
+                  <div class="table-wrap"><table><thead><tr><th>Repository</th><th>Visibility</th><th class="right"></th></tr></thead><tbody>${input.githubRepos.map((repo) => {
+                    const connected = existing.has(repo.fullName);
+                    return `<tr>
+                      <td><div class="primary">${escapeHtml(repo.fullName)}</div><div class="secondary">${escapeHtml(repo.defaultBranch)}</div></td>
+                      <td>${repo.private ? badge('private', 'neutral') : badge('public', 'neutral')}</td>
+                      <td class="right">${connected
+                        ? '<span class="muted small">connected</span>'
+                        : `<form method="post" action="/repos/github" class="inline" data-busy>${csrfInput(input.csrf)}<input type="hidden" name="owner" value="${escapeHtml(repo.owner)}"><input type="hidden" name="name" value="${escapeHtml(repo.name)}"><input type="hidden" name="defaultBranch" value="${escapeHtml(repo.defaultBranch)}"><button class="btn btn-sm" type="submit">Connect</button></form>`}</td>
+                    </tr>`;
+                  }).join('')}</tbody></table></div></div>`}
+        </div>
+      </section>`;
+
+  const localPanel = input.allowLocalRepos
+    ? `<section class="panel">
+        <div class="panel-head"><h2>Local checkout</h2>${badge('development', 'warn')}</div>
+        <div class="panel-body">
+          <p class="small muted" style="margin-bottom:12px">Runs the full pipeline against a repository already on this machine. Pull request creation is disabled for local repositories. This option exists because it lets you validate detection and remediation without a GitHub App.</p>
+          <form method="post" action="/repos/local">
+            ${csrfInput(input.csrf)}
+            <div class="form-row">
+              <label for="local-path">Absolute path</label>
+              <input id="local-path" type="text" name="path" placeholder="/Users/you/project" required autocomplete="off">
+              <span class="hint">The path is stored on the server and must be readable by the DriftLock process.</span>
+            </div>
+            <div class="form-row">
+              <label for="local-name">Display name <span class="hint">(optional)</span></label>
+              <input id="local-name" type="text" name="name" placeholder="my-service" autocomplete="off">
+            </div>
+            <button class="btn btn-primary" type="submit">Connect local repository</button>
+          </form>
+        </div>
+      </section>`
+    : '';
+
+  return `${pageHeader({
+    title: 'Repositories',
+    subtitle: 'DriftLock watches the providers your code calls and matches their changes against real call sites. Evidence stays per repository.',
+  })}
+  ${repoRows ?? emptyState('No repositories connected', 'Connect a GitHub repository (or a local checkout in development) to start a baseline.')}
+  <div class="grid-2" style="margin-top:20px;align-items:start">
+    ${githubPanel}
+    ${localPanel || `<section class="panel"><div class="panel-head"><h2>Local checkout</h2></div><div class="panel-body small muted">Disabled on this server. Set <span class="mono">DRIFTLOCK_ALLOW_LOCAL_REPOS=1</span> to connect a path for local evaluation.</div></section>`}
+  </div>`;
+}
+
+export interface RepoDetailInput {
+  repo: RepoSummary;
+  sources: RepoSourceRow[];
+  changes: string;
+  csrf: string;
+  activeSyncJobId: string | null;
+  agentConfigured: boolean;
+  githubReady: boolean;
+}
+
+export function renderRepoDetail(input: RepoDetailInput): string {
+  const sourceRows = input.sources.length === 0
+    ? '<p class="small muted">No provider sources configured yet. Run a sync to auto-detect providers from the code, or add a source manually.</p>'
+    : `<div class="table-wrap"><table>
+        <thead><tr><th>Provider</th><th>Kind</th><th>Label</th><th>URL</th><th>Origin</th><th class="right"></th></tr></thead>
+        <tbody>${input.sources.map((source) => `<tr>
+          <td class="primary">${escapeHtml(source.provider)}</td>
+          <td>${badge(source.kind, 'neutral')}</td>
+          <td class="secondary">${escapeHtml(source.label)}</td>
+          <td><span class="mono tiny snippet">${escapeHtml(source.url)}</span></td>
+          <td class="secondary small">${escapeHtml(source.origin)}</td>
+          <td class="right"><form method="post" action="/repos/${escapeHtml(input.repo.repo.id)}/sources/${escapeHtml(source.id)}/remove" class="inline" data-confirm="Remove this source? Its stored evidence is kept.">${csrfInput(input.csrf)}<button class="btn btn-sm btn-ghost" type="submit">Remove</button></form></td>
+        </tr>`).join('')}</tbody>
+      </table></div>`;
+
+  return `${pageHeader({
+    title: input.repo.repo.full_name,
+    breadcrumb: `<a href="/repos">Repositories</a><span>/</span>${escapeHtml(input.repo.repo.full_name)}`,
+    subtitle: `${input.repo.repo.source === 'github' ? 'GitHub repository' : 'Local checkout'} · baseline stored ${escapeHtml(timeAgo(input.repo.repo.last_synced_at))}${input.repo.repo.last_sync_status ? ` · last sync ${escapeHtml(input.repo.repo.last_sync_status)}` : ''}`,
+    actions: `<form method="post" action="/repos/${escapeHtml(input.repo.repo.id)}/sync" class="inline" data-busy>${csrfInput(input.csrf)}<button class="btn btn-primary" type="submit" ${input.activeSyncJobId ? 'disabled' : ''}>${input.activeSyncJobId ? 'Sync running' : 'Sync now'}</button></form>`,
+  })}
+  ${input.activeSyncJobId ? `<div class="job" data-job="${escapeHtml(input.activeSyncJobId)}" data-job-reload="1"><div class="job-row"><span class="job-label">Repository sync</span><span class="job-status" data-job-message>queued</span></div><div class="progress"><span class="progress-bar" data-job-bar style="width:0%"></span></div><div class="job-meta" data-job-progress>0%</div></div>` : ''}
+  ${input.repo.repo.last_sync_error ? `<p class="notice notice-warn small">Last sync reported: ${escapeHtml(input.repo.repo.last_sync_error)}</p>` : ''}
+  <div class="callout-grid section">
+    <div class="callout"><div class="callout-label">Providers</div><div class="callout-value">${providerChips(input.repo.providers)}</div></div>
+    <div class="callout"><div class="callout-label">Detected changes</div><div class="callout-value">${input.repo.changes} <span class="muted small">(${input.repo.breaking} breaking)</span></div></div>
+    <div class="callout"><div class="callout-label">Monitoring</div><div class="callout-value">${input.repo.repo.monitoring === 1 ? '<span class="ok-text strong">Active</span>' : '<span class="warn-text strong">Paused</span>'}</div></div>
+  </div>
+  <div class="detail-grid">
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head"><h2>Provider sources</h2><span class="tiny muted">Baseline is per source</span></div>
+        ${sourceRows}
+        <div class="panel-foot">
+          <form method="post" action="/repos/${escapeHtml(input.repo.repo.id)}/sources" class="form-grid" style="width:100%">
+            ${csrfInput(input.csrf)}
+            <div class="form-row" style="margin:0"><label for="src-url">Add a source URL</label><input id="src-url" type="url" name="url" placeholder="https://example.com/openapi.json" required></div>
+            <div class="form-row" style="margin:0"><label for="src-provider">Provider</label><input id="src-provider" type="text" name="provider" placeholder="Stripe" required></div>
+            <div class="form-row" style="margin:0"><label for="src-kind">Kind</label><select id="src-kind" name="kind"><option value="spec">OpenAPI / spec</option><option value="changelog">Changelog</option><option value="docs">Docs</option><option value="release">Releases</option></select></div>
+            <div class="form-row" style="margin:0"><label for="src-label">Label</label><input id="src-label" type="text" name="label" placeholder="openapi"></div>
+            <div><button class="btn" type="submit">Add source</button></div>
+          </form>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Recent changes</h2><a class="small" href="/changes?filter=all">All changes</a></div>
+        ${input.changes}
+      </section>
+    </div>
+    <div class="stack">
+      <section class="panel">
+        <div class="panel-head"><h2>Repository</h2></div>
+        <div class="panel-body"><dl class="kv">
+          <dt>Full name</dt><dd class="mono small">${escapeHtml(input.repo.repo.full_name)}</dd>
+          <dt>Connection</dt><dd>${input.repo.repo.source === 'github' ? 'GitHub App installation' : 'Local checkout'}</dd>
+          <dt>Default branch</dt><dd class="mono small">${escapeHtml(input.repo.repo.default_branch ?? 'main')}</dd>
+          <dt>Workspace</dt><dd class="mono tiny">${escapeHtml(input.repo.repo.workspace)}</dd>
+          <dt>Connected</dt><dd>${escapeHtml(timeAgo(input.repo.repo.created_at))}</dd>
+          <dt>Last sync</dt><dd>${escapeHtml(timeAgo(input.repo.repo.last_synced_at))}</dd>
+        </dl></div>
+        <div class="panel-foot">
+          <form method="post" action="/repos/${escapeHtml(input.repo.repo.id)}/monitoring" class="inline">${csrfInput(input.csrf)}<input type="hidden" name="monitoring" value="${input.repo.repo.monitoring === 1 ? '0' : '1'}"><button class="btn btn-sm" type="submit">${input.repo.repo.monitoring === 1 ? 'Pause monitoring' : 'Resume monitoring'}</button></form>
+          <form method="post" action="/repos/${escapeHtml(input.repo.repo.id)}/remove" class="inline" data-confirm="Disconnect this repository? Stored evidence and change history are removed from the dashboard.">${csrfInput(input.csrf)}<button class="btn btn-sm btn-danger" type="submit">Disconnect</button></form>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Pipeline readiness</h2></div>
+        <div class="panel-body small" style="display:grid;gap:8px">
+          <div class="actions-row">${input.agentConfigured ? badge('agent configured', 'ok') : badge('agent missing', 'warn')}<span class="muted">investigation + remediation</span></div>
+          <div class="actions-row">${input.githubReady ? badge('GitHub ready', 'ok') : badge('GitHub missing', 'warn')}<span class="muted">pull requests</span></div>
+          <p class="muted" style="margin-top:4px">Detection and proof need no agent. Only investigation classification and fix generation do.</p>
+        </div>
+      </section>
+    </div>
+  </div>`;
+}
+
+function csrfInput(csrf: string): string {
+  return `<input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`;
+}

@@ -1,0 +1,118 @@
+# DriftLock web app
+
+A browser workspace over the same engine: sign in, connect a repository, watch provider changes, read the investigation, review the proof gates, and open a draft pull request. No terminal, and no second copy of the detection logic — the web layer calls `scan`, `captureContracts`, `ingest`, `matchImpacts`, `buildInvestigationPacket`, `runFix`, and the PR packaging code exactly as the CLIs do.
+
+```
+src/web/
+  server.ts        entry point: config, database, worker, HTTP
+  app.ts           routes for pages, actions, OAuth, webhooks, job API
+  db.ts            SQLite schema, row mapping, authorization-scoped getters
+  auth.ts          hashed sessions, CSRF, local and GitHub users
+  crypto.ts        AES-256-GCM token encryption, HMAC, constant-time compare
+  http.ts          router, cookies, form parsing, origin guard, headers
+  github.ts        App JWT, webhook verification, OAuth, installs, draft PRs
+  jobs.ts          durable queue: dedupe, retry policy, heartbeats, recovery
+  workspaces.ts    local/GitHub workspaces, path guard, git, patch capture
+  worker.ts        job handlers for sync, investigate, remediate, PR, refresh
+  pipeline/        sync, investigate, remediate, pullRequest
+  queries.ts       read models for the screens
+  views/           server-rendered HTML (no client framework, no build step)
+  assets/          app.css, app.js, favicon
+```
+
+## Run it locally
+
+Requires Node 24+ (developed on Node 26) and git. There are no runtime dependencies and no build step.
+
+```bash
+cp .env.example .env            # optional; the server reads the environment
+DRIFTLOCK_ALLOW_LOCAL_AUTH=1 \
+DRIFTLOCK_ALLOW_LOCAL_REPOS=1 \
+DRIFTLOCK_DATA_DIR=.driftlock/web \
+DRIFTLOCK_AGENT_CMD="opencode run" \
+node src/web/server.ts
+```
+
+Open <http://127.0.0.1:4321>. With `DRIFTLOCK_ALLOW_LOCAL_AUTH=1` the login page offers **Continue as local operator**. For scripted runs, `DRIFTLOCK_BOOTSTRAP_TOKEN` authorizes `GET /auth/bootstrap?token=...` once; use it only on a machine you control.
+
+`DRIFTLOCK_ALLOW_LOCAL_AUTH` and `DRIFTLOCK_ALLOW_LOCAL_REPOS` are development switches. In production, sign-in is GitHub OAuth and repositories come from the App installation.
+
+### Local sandbox against a Stripe-shaped spec
+
+The acceptance test in `test/web-e2e.test.ts` does this automatically. By hand:
+
+1. Copy `examples/stripe-demo/repo` somewhere, `git init`, commit.
+2. Serve `examples/stripe-demo/specs/old.json` at `http://127.0.0.1:8899/spec.json`.
+3. Connect the checkout at `/repos`, add a `Stripe` / `spec` source pointing at that URL, and sync. That stores the baseline; the change list stays empty.
+4. Replace the served file with `new.json` and sync again.
+5. The change appears as breaking, with the exact matched file and line.
+6. Investigate (needs an agent command), then remediate. The red / green / conformance gates decide whether it is proven.
+7. A local checkout cannot open a pull request. That refusal is deliberate; connect the repository through GitHub instead.
+
+The UI labels every claim: **deterministic** (computed from the diff and the repository), **inferred** (agent classification, checked against real file lines), **unverified** (a gate did not pass).
+
+## GitHub App setup
+
+Create one App per deployment, under the account or organization that will own the installation. GitHub only delivers webhooks to a public URL, so for real installs you need a deployed HTTPS origin (or a tunnel such as `cloudflared` / `ngrok` for evaluation). Local-only evaluation does not need this: use the local repository mode above.
+
+1. **Create the App**: GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
+   - Homepage URL: your deployment URL.
+   - Callback URL: `https://<host>/auth/github/callback`
+   - Setup URL (optional): `https://<host>/github/install/callback`, with **Redirect on update** checked.
+   - Webhook URL: `https://<host>/webhooks/github`
+   - Webhook secret: a long random value.
+2. **Permissions** (minimum):
+   - Repository → Contents: **Read and write** (clone, branch, commit).
+   - Repository → Pull requests: **Read and write** (draft PR, state).
+   - Repository → Metadata: **Read** (always on).
+   - Nothing else. No administration, no workflows, no merge.
+3. **Subscribe to events**: `Installation`, `Installation repositories`, `Push`, `Pull request`. DriftLock verifies every delivery's HMAC and ignores duplicates by delivery id.
+4. **Create a private key** and download the `.pem`. Generate a client secret.
+5. **Set the environment**:
+
+```bash
+GITHUB_APP_ID=123456
+GITHUB_APP_SLUG=your-app-slug
+GITHUB_APP_PRIVATE_KEY="$(cat your-app.private-key.pem)"
+GITHUB_CLIENT_ID=Iv1...
+GITHUB_CLIENT_SECRET=...
+GITHUB_WEBHOOK_SECRET=...
+DRIFTLOCK_PUBLIC_URL=https://driftlock.example.com
+DRIFTLOCK_SECRET=<32+ random bytes, hex or base64>
+NODE_ENV=production
+DRIFTLOCK_AGENT_CMD="opencode run"
+```
+
+`DRIFTLOCK_SECRET` is required in production and encrypts stored OAuth tokens. Sessions are stored only as SHA-256 hashes; the cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when the public URL is HTTPS.
+
+6. **Install** the App on the target account from `/repos`, then connect repositories. Installation tokens are minted on demand and cached in memory only; they are never written to disk or sent to the browser.
+
+### What the pull request action does
+
+`POST /changes/:id/pull-request` refuses unless all of the following hold: the remediation is `proven`, the repository is GitHub-connected with a live installation, and the App is configured. It then creates a **draft** pull request from a branch named `driftlock/<provider>-<short-id>`, with the gates and caveats in the body. It never merges, force-pushes, or deploys. Webhook events update the stored PR state.
+
+## Operations
+
+- **Durable jobs**: every action is a row in `jobs`. Progress, attempt count, error, and result survive refresh and restart. Sync and PR-state refresh retry up to three times; investigation, remediation, and PR creation are one-shot because repeating them can duplicate side effects. Startup recovery requeues safe work and marks interrupted one-shot work failed for manual review.
+- **Timeouts**: `DRIFTLOCK_JOB_TIMEOUT_MS` bounds each job; `DRIFTLOCK_AGENT_TIMEOUT_MS` bounds the external agent. A timeout fails the job, never reports success.
+- **Artifacts**: `packet.json`, `decision.json`, `agent.log`, `run.json` are served through an allowlist scoped to the owning account. Anything else is a 404.
+- **Data**: SQLite at `$DRIFTLOCK_DATA_DIR/driftlock.db`; workspaces under `$DRIFTLOCK_DATA_DIR/workspaces`; run artifacts under `$DRIFTLOCK_DATA_DIR/runs`. Back up the data directory to preserve history.
+- **Health**: `GET /healthz` reports `{ ok, githubApp, agent }` without exposing secrets.
+
+## Verification status
+
+Covered by automated tests (`npm test`, 112 tests):
+
+- the full acceptance path over HTTP with a real git checkout and a locally served spec: connect → baseline → real spec swap → breaking change with a matched `file:line` → investigate → three passing gates → refusal to open a local PR;
+- session gating, CSRF, cross-origin rejection, account isolation, artifact allowlist, security headers, webhook rejection without a signature;
+- token encryption and tamper rejection, App JWT structure, webhook HMAC, path traversal;
+- job dedupe, retry only for safe operations, heartbeat recovery.
+
+Not yet verified against live GitHub (no App credentials in this environment): OAuth round-trip, installation callback against a real account, cloning with a minted installation token, and creating a real draft PR. The code paths exist and are exercised with mocked fetch where possible, but treat the first real install as an integration test, not a proven production path.
+
+## Limits
+
+- One server process owns the job worker. Running multiple instances against one SQLite file is not supported yet.
+- SQLite is the only store; there is no horizontal scaling story.
+- The agent is an external command. DriftLock never calls an LLM itself, so a deployment without `DRIFTLOCK_AGENT_CMD` can detect changes but cannot investigate or fix them.
+- Repository code is read by the server-side engine and by the agent command. Connect only repositories you are willing to run through that pipeline.
