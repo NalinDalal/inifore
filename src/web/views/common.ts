@@ -44,6 +44,7 @@ export function jobTypeLabel(type: JobRow['type']): string {
 export function jobStatus(job: JobRow): { label: string; tone: Tone } {
   if (job.status === 'succeeded') return { label: 'succeeded', tone: 'ok' };
   if (job.status === 'running') return { label: `${job.progress}%`, tone: 'info' };
+  if (job.status === 'discovering') return { label: 'discovering', tone: 'info' };
   if (job.status === 'queued') return { label: 'queued', tone: 'neutral' };
   if (job.status === 'cancelled') return { label: 'cancelled', tone: 'neutral' };
   return { label: 'failed', tone: 'danger' };

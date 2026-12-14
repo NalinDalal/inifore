@@ -11,7 +11,7 @@ import {
 } from '../../agent/investigate.ts';
 import type { InvestigationDecision } from '../../observer/types.ts';
 import { ensureWorkspace } from '../workspaces.ts';
-import { parseChangeEvent, parseImpacts, repoMapping, verifyLocations, fieldTail } from './shared.ts';
+import { parseChangeEvent, parseImpacts, repoMapping, unsupportedCitations, verifyLocations, fieldTail } from './shared.ts';
 
 export interface InvestigateDeps {
   db: Database;
@@ -59,7 +59,7 @@ export async function investigateDrift(
   report: (progress: number, message: string) => void,
 ): Promise<InvestigateResult> {
   const { db, config } = deps;
-  const agentCmd = deps.agentCmd ?? config.agentCmd;
+  const agentCmd = deps.agentCmd ?? (repo as any).agent_cmd ?? config.agentCmd;
   const event = parseChangeEvent(drift.payload);
   if (!event) throw new Error('stored drift event is malformed');
   const impacts = parseImpacts(drift.impacts);
@@ -127,11 +127,17 @@ export async function investigateDrift(
       event,
     );
 
-  const field = impacts.length > 0 ? fieldTail(impacts[0].field.path) : fieldTail(event.drift[0]?.path ?? '');
-  const verified = await verifyLocations(repo.workspace, normalized.impactedFiles, field);
-  const citationSet = new Set(event.citations);
-  const unknownCitations = normalized.citations.filter((citation) => !citationSet.has(citation) && !/^https?:\/\//.test(citation));
+  const changedFields = [...new Set(
+    impacts.length > 0
+      ? impacts.map((impact) => fieldTail(impact.field.path))
+      : event.drift.map((drift) => fieldTail(drift.path)),
+  )].filter((name): name is string => name !== null);
+  const verified = await verifyLocations(repo.workspace, normalized.impactedFiles, changedFields);
+  const citationChecks = await verifyLocations(repo.workspace, normalized.citations, changedFields);
+  const unknownCitations = unsupportedCitations(normalized.citations, event.citations, citationChecks);
   const status: InvestigationRow['status'] = decision ? 'succeeded' : 'needs_review';
+  // When no agent is configured, default to needs_review for manual review
+  // The discovering status is set during the discovery phase before investigation
 
   const runMeta = {
     agent: agentCmd,

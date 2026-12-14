@@ -4,6 +4,8 @@ import { driftHeadline, provenance, verificationBadge } from './common.ts';
 import { fieldTail, isRecord, parseChangeEvent, parseImpacts, parseJsonArray, parseJsonRecord } from '../pipeline/shared.ts';
 import type { InvestigationDecision } from '../../observer/types.ts';
 
+export interface RemediationEventView { seq:number; event_type:string; actor:string; status:string|null; command:string|null; exit_code:number|null; duration_ms:number|null; metadata:string|null; created_at:string; }
+
 export interface ChangeDetailInput {
   drift: DriftRow;
   repo: RepoRow;
@@ -17,6 +19,8 @@ export interface ChangeDetailInput {
   agentConfigured: boolean;
   canOpenPullRequest: boolean;
   githubReady: boolean;
+  discovery?: Record<string, unknown> | null;
+  remediationEvents?: RemediationEventView[];
 }
 
 interface VerifiedLocation {
@@ -238,6 +242,10 @@ function remediationPanel(input: ChangeDetailInput): string {
 
   const report = parseReport(remediation.report);
   const changedFiles = parseJsonArray(remediation.changed_files).filter((item): item is string => typeof item === 'string');
+  const runMeta = parseJsonRecord(remediation.run_meta);
+  const patchDigest = runMeta && typeof runMeta.patchDigest === 'string' ? runMeta.patchDigest : null;
+  const outOfScope = runMeta && Array.isArray(runMeta.outOfScopeFiles) ? runMeta.outOfScopeFiles.filter((x):x is string=>typeof x==='string') : [];
+  const events = input.remediationEvents ?? [];
 
   return `<section class="panel">
     <div class="panel-head">
@@ -255,6 +263,12 @@ function remediationPanel(input: ChangeDetailInput): string {
           ${report.unverified.length > 0 ? `<div><div class="section-head"><h3>Not verified</h3></div><ul class="plain-list">${report.unverified.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>` : ''}
           <div><div class="section-head"><h3>Changed files</h3><span class="tiny muted">${changedFiles.length}</span></div>${changedFiles.length === 0 ? '<p class="small muted">No source files changed.</p>' : `<ul class="plain-list">${changedFiles.map((file) => `<li class="mono small">${escapeHtml(file)}</li>`).join('')}</ul>`}</div>
           <div><div class="section-head"><h3>Proposed diff</h3><span class="tiny muted">captured from the server workspace</span></div>${renderDiff(remediation.diff ?? '')}</div>`}
+      <div class="callout-grid">
+        <div class="callout"><div class="callout-label">Scope integrity</div><div class="callout-value ${outOfScope.length===0 ? 'ok-text':'danger-text'} strong">${outOfScope.length===0 ? 'PASS' : 'FAIL'}</div><div class="tiny muted" style="margin-top:4px">${outOfScope.length===0 ? 'No out-of-scope source changes' : escapeHtml(outOfScope.join(', '))}</div></div>
+        <div class="callout"><div class="callout-label">Patch integrity</div><div class="callout-value ${patchDigest ? 'ok-text':'warn-text'} strong">${patchDigest ? 'RECORDED' : 'MISSING'}</div><div class="tiny muted" style="margin-top:4px">${patchDigest ? `sha256 ${escapeHtml(patchDigest.slice(0,16))}…` : 'No verified patch digest recorded'}</div></div>
+        <div class="callout"><div class="callout-label">Agent</div><div class="callout-value small mono">${escapeHtml(String((runMeta?.agentCmd ?? remediation.agent_cmd ?? 'n/a'))).slice(0,60)}</div><div class="tiny muted" style="margin-top:4px">model/provider: ${escapeHtml(String((input.repo as any).agent_model ?? (input.repo as any).agent_provider ?? 'see command'))}</div></div>
+      </div>
+      <details class="disclosure"><summary>Execution events (${events.length})</summary><div class="disclosure-body">${events.length===0 ? '<p class="small muted">No execution events recorded.</p>' : `<div class="table-wrap"><table><thead><tr><th>#</th><th>Time</th><th>Event</th><th>Actor</th><th>Status</th><th>Command</th><th>Exit</th><th>ms</th></tr></thead><tbody>${events.map((e)=>`<tr><td class="mono tiny">${e.seq}</td><td class="tiny muted">${escapeHtml(formatTime(e.created_at))}</td><td class="mono tiny">${escapeHtml(e.event_type)}</td><td class="tiny">${escapeHtml(e.actor)}</td><td class="tiny">${escapeHtml(e.status ?? '')}</td><td class="mono tiny">${escapeHtml((e.command ?? '').slice(0,80))}</td><td class="tiny">${e.exit_code === null ? '' : String(e.exit_code)}</td><td class="tiny">${e.duration_ms === null ? '' : String(e.duration_ms)}</td></tr>`).join('')}</tbody></table></div>`}</div></details>
       <div class="actions-row">
         <form method="post" action="/changes/${escapeHtml(drift.id)}/remediate" class="inline">${input.csrf ? `<input type="hidden" name="_csrf" value="${escapeHtml(input.csrf)}">` : ''}<button class="btn btn-sm" type="submit" ${input.activeRemediateJob || remediation.status === 'running' || !input.agentConfigured ? 'disabled' : ''}>${input.activeRemediateJob || remediation.status === 'running' ? 'Remediation running' : 'Re-run remediation'}</button></form>
         ${remediation.status === 'proven' ? `<span class="hint">${repo.source === 'github' ? 'A proven fix is required before a pull request can be opened.' : 'The fix is applied to the local working tree. Commit or reset it before re-running remediation.'}</span>` : ''}
@@ -329,6 +343,7 @@ export function renderChangeDetail(input: ChangeDetailInput): string {
         <div class="panel-body"><dl class="kv">
           <dt>Repository</dt><dd><a href="/repos/${escapeHtml(input.repo.id)}">${escapeHtml(input.repo.full_name)}</a></dd>
           <dt>Provider</dt><dd>${escapeHtml(input.drift.provider)}</dd>
+          <dt>Resolved contract</dt><dd class="mono small">${(() => { const d=input.discovery as any; const sel=Array.isArray(d?.selected)?d.selected.find((x:any)=>String(x.provider).toLowerCase()===input.drift.provider.toLowerCase()):null; return sel ? `${escapeHtml(String(sel.label||''))} (${escapeHtml(String(sel.resolution||''))})` : '<span class="muted">see repo discovery</span>'; })()}</dd>
           <dt>Source</dt><dd class="mono small">${escapeHtml(input.drift.source_id)}</dd>
           <dt>Severity</dt><dd>${severityBadge(input.drift.severity)}</dd>
           <dt>Detected</dt><dd>${escapeHtml(formatTime(input.drift.detected_at))}</dd>

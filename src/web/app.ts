@@ -420,8 +420,8 @@ export function createApp(deps: AppDeps): AppHandler {
   router.get('/repos', async (req, res, ctx) => {
     const auth = pageAuth(req, res, ctx.url);
     if (!auth) return;
-    const installations = listInstallations(db, auth.user.id);
     const token = oauthTokenForUser(auth.user.id);
+    const installations = await syncInstallations(db, auth.user.id, token);
     let githubRepos: GithubRepoSummary[] | null = null;
     let githubError: string | null = null;
     if (githubReady && token && installations.length > 0) {
@@ -553,6 +553,9 @@ export function createApp(deps: AppDeps): AppHandler {
     const summary = repoSummaries(db, auth.user.id).find((entry) => entry.repo.id === repo.id);
     if (!summary) throw new HttpError(404, 'repository not found');
     const activeSync = activeJobFor(db, auth.user.id, 'sync_repo', 'repoId', repo.id);
+    const discoveryRow = db.prepare('SELECT value FROM repo_kv WHERE repo_id = ? AND key = ?').get(repo.id, 'discovery-result') as { value: string } | undefined;
+    let discovery: Record<string, unknown> | null = null;
+    if (discoveryRow?.value) { try { discovery = JSON.parse(String(discoveryRow.value)); } catch { discovery = null; } }
     render(req, res, auth, {
       title: repo.full_name,
       active: 'repos',
@@ -565,6 +568,7 @@ export function createApp(deps: AppDeps): AppHandler {
         activeSyncJobId: activeSync?.id ?? null,
         agentConfigured: agentConfiguredFor(db, config, auth.user.id),
         githubReady,
+        discovery,
       }),
     });
   });
@@ -612,6 +616,43 @@ export function createApp(deps: AppDeps): AppHandler {
     const repo = requireRepo(auth.user.id, ctx.params.id);
     db.prepare('DELETE FROM repo_sources WHERE id = ? AND repo_id = ?').run(ctx.params.sourceId, repo.id);
     redirect(res, withNotice(`/repos/${repo.id}`, 'Source removed. Stored evidence is retained.'));
+  });
+
+  router.post('/repos/:id/settings', async (req, res, ctx) => {
+    const auth = pageAuth(req, res, ctx.url);
+    if (!auth) return;
+    const body = await readForm(req, auth);
+    const repo = requireRepo(auth.user.id, ctx.params.id);
+    const text = (k: string, max = 500): string | null => {
+      const v = (body[k] ?? '').trim();
+      if (!v) return null;
+      return v.slice(0, max);
+    };
+    const num = (k: string, min: number, max: number): number | null => {
+      const v = (body[k] ?? '').trim();
+      if (!v) return null;
+      const n = Number.parseInt(v, 10);
+      if (!Number.isFinite(n) || n < min || n > max) return NaN;
+      return n;
+    };
+    const testCmd = text('test_cmd', 300);
+    const agentCmd = text('agent_cmd', 500);
+    const agentProvider = text('agent_provider', 100);
+    const agentModel = text('agent_model', 200);
+    const providerOverride = text('provider_override', 1000);
+    const agentTimeoutMs = num('agent_timeout_ms', 1000, 60 * 60 * 1000);
+    const maxRounds = num('max_rounds', 1, 10);
+    if (Number.isNaN(agentTimeoutMs) || Number.isNaN(maxRounds)) {
+      redirect(res, withNotice(`/repos/${repo.id}`, 'Timeout or max rounds is out of range.', 'danger'));
+      return;
+    }
+    if (providerOverride && !/^https?:\/\//.test(providerOverride) && !providerOverride.startsWith('file://')) {
+      redirect(res, withNotice(`/repos/${repo.id}`, 'Provider override must be an http(s) or file:// URL.', 'danger'));
+      return;
+    }
+    db.prepare(`UPDATE repos SET test_cmd = ?, agent_cmd = ?, agent_provider = ?, agent_model = ?, agent_timeout_ms = ?, max_rounds = ?, provider_override = ? WHERE id = ? AND user_id = ?`)
+      .run(testCmd, agentCmd, agentProvider, agentModel, agentTimeoutMs, maxRounds, providerOverride, repo.id, auth.user.id);
+    redirect(res, withNotice(`/repos/${repo.id}`, 'Repository settings saved (applies to this repository only).'));
   });
 
   router.post('/repos/:id/monitoring', async (req, res, ctx) => {
@@ -662,6 +703,15 @@ export function createApp(deps: AppDeps): AppHandler {
     const investigationJob = activeJobFor(db, auth.user.id, 'investigate', 'driftId', drift.id);
     const remediationJob = activeJobFor(db, auth.user.id, 'remediate', 'driftId', drift.id);
     const prJob = activeJobFor(db, auth.user.id, 'create_pr', 'driftId', drift.id);
+    const discoveryRow = db.prepare('SELECT value FROM repo_kv WHERE repo_id = ? AND key = ?').get(detail.item.repo.id, 'discovery-result') as { value: string } | undefined;
+    let discovery: Record<string, unknown> | null = null;
+    if (discoveryRow?.value) { try { discovery = JSON.parse(String(discoveryRow.value)); } catch { discovery = null; } }
+    let remediationEvents: any[] = [];
+    if (detail.remediation) {
+      try {
+        remediationEvents = db.prepare('SELECT seq,event_type,actor,status,command,exit_code,duration_ms,metadata,created_at FROM remediation_events WHERE remediation_id = ? ORDER BY seq ASC LIMIT 200').all(detail.remediation.id) as any[];
+      } catch { remediationEvents = []; }
+    }
     render(req, res, auth, {
       title: drift.summary,
       active: 'changes',
@@ -679,6 +729,8 @@ export function createApp(deps: AppDeps): AppHandler {
         agentConfigured: agentConfiguredFor(db, config, auth.user.id),
         canOpenPullRequest: githubReady && detail.item.repo.source === 'github',
         githubReady,
+        discovery,
+        remediationEvents,
       }),
     });
   });
@@ -993,6 +1045,28 @@ function listInstallations(db: Database, userId: string): GithubInstallation[] {
     accountLogin: String(row.account_login),
     accountType: String(row.account_type),
   }));
+}
+
+/**
+ * The installations table is a cache of what GitHub already knows. When the
+ * row is missing (fresh data directory, restored backup, a callback that never
+ * fired) the UI must ask GitHub instead of claiming the App is not installed.
+ */
+async function syncInstallations(
+  db: Database,
+  userId: string,
+  token: string | null,
+): Promise<GithubInstallation[]> {
+  const existing = listInstallations(db, userId);
+  if (existing.length > 0 || token === null) return existing;
+  try {
+    for (const installation of await fetchUserInstallations(token)) {
+      upsertInstallation(db, userId, installation);
+    }
+  } catch (error) {
+    console.error('[driftlock] installation lookup failed:', error instanceof Error ? error.message : error);
+  }
+  return listInstallations(db, userId);
 }
 
 function upsertInstallation(db: Database, userId: string, installation: GithubInstallation): string {

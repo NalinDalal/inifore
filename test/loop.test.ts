@@ -31,6 +31,20 @@ test('buildReport is not proven when integrity is broken', () => {
   assert.equal(report.proven, false);
 });
 
+test('buildReport marks proof incomplete when no proof ran', () => {
+  const report = buildReport({
+    rounds: [],
+    changedFiles: ['src/report.mjs'],
+    integrity: { preserved: true, missingTitles: [], addedTitles: [] },
+    proof: null,
+    hadTypecheck: false,
+    ranLiveIntegration: false,
+  });
+  assert.equal(report.proven, false);
+  assert.ok(report.unverified.some((u) => u.includes('Proof gates did not run')));
+});
+
+
 const OLD_SPEC = JSON.stringify({
   paths: {
     '/assets': {

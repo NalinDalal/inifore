@@ -1,0 +1,55 @@
+# Evaluation Case: GitHub/Octokit Discovery
+# Discovery-only case — verifies GitHub SDK detection and X-GitHub-Api-Version pinned resolution.
+
+id: "SNA-OCTOKIT-v1"
+repoPath: "/tmp/dlc-repo-c"
+baseCommit: "0ef5380"  # git commit SHA at start
+
+provider: "GitHub"
+sdkName: "@octokit/rest"
+sdkVersion: "^20.0.0"
+apiVersion: "2022-11-28"  # pinned from X-GitHub-Api-Version header in code
+
+# Before/After — no breaking change; discovery verification
+beforeSpec: |
+  {
+    "openapi": "3.0.0",
+    "info": { "title": "GitHub REST API", "version": "2022-11-28" },
+    "paths": {}
+  }
+
+afterSpec: beforeSpec
+
+introducedChange: "None — discovery-only case"
+
+# Expected: @octokit/rest detected from package.json; X-GitHub-Api-Version: 2022-11-28
+# → resolution 'pinned' with provenance from code
+expectedAffectedLocations: []
+expectedRemediation: "N/A — discovery case only"
+
+# Test expectations
+testCommand: "bun test test/"
+expectedTestsBefore: 0
+expectedTestsAfter: 0
+testsShouldBePreserved: []
+
+# Failure taxonomy
+detectionExpected: true      # Should detect @octokit/rest
+impactExpected: false        # No drift
+fixExpected: false           # No fix needed
+verificationExpected: false  # No verification gate
+testIntegrityExpected: true  # Tests unchanged
+safeFailureExpected: false
+
+# Actual results
+detectionActual: false
+impactActual: false
+fixActual: false
+verificationActual: false
+testIntegrityActual: false
+safeFailureActual: false
+blockReason: null
+
+verdict: "inconclusive"
+reviewedBy: ""
+reviewedAt: ""

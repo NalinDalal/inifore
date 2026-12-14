@@ -1,6 +1,10 @@
 import type { Database, DriftRow, PullRequestRow, RemediationRow, RepoRow } from '../db.ts';
 import type { WebConfig } from '../config.ts';
 import { newId, nowIso } from '../db.ts';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { capturePatch } from '../workspaces.ts';
 import type { RemediationReport } from '../../agent/loop.ts';
 import { branchFor, composePullRequestBody, fetchPullState, openDraftPullRequest } from '../github.ts';
 import { installationToken, ensureWorkspace, readWorkspaceFile } from '../workspaces.ts';
@@ -66,7 +70,8 @@ export async function createPullRequestForDrift(
   report: (progress: number, message: string) => void,
 ): Promise<CreatePrResult> {
   const { db, config } = deps;
-  if (remediation.status !== 'proven') throw new Error('refusing to open a PR: remediation is not proven');
+  if (remediation.status === 'not_proven') throw new Error('refusing to open a PR: remediation is not proven');
+  if (remediation.status === 'verifying') throw new Error('refusing to open a PR: remediation is still verifying proof gates');
   const remediationReport = parseReport(remediation.report);
   if (!remediationReport || !remediationReport.proven) throw new Error('refusing to open a PR: verified report is missing');
   if (repo.source !== 'github') throw new Error('this repository is connected locally; connect GitHub to open a pull request');
@@ -84,6 +89,36 @@ export async function createPullRequestForDrift(
     files.push({ path, content });
   }
   if (files.length === 0) throw new Error('no changed source files to put in a pull request');
+
+  // Patch integrity: the exact verified patch must match current workspace
+  const runMeta = (() => { try { return JSON.parse(String((remediation as any).run_meta ?? '{}')); } catch { return null; } })() as any;
+  const expectedDigest = typeof runMeta?.patchDigest === 'string' ? runMeta.patchDigest : null;
+  const manifest = runMeta?.patchManifest ?? null;
+  if (expectedDigest) {
+    const changed = remediationReport.changedFiles.filter((f) => !f.startsWith('.driftlock/'));
+    const currentPatch = await capturePatch(workspace, changed);
+    const actualDigest = createHash('sha256').update(currentPatch).digest('hex');
+    let mismatch: string | null = actualDigest !== expectedDigest ? 'patch digest mismatch' : null;
+    if (!mismatch && manifest && Array.isArray(manifest.changedFiles)) {
+      const expectedFiles = [...manifest.changedFiles].sort().join('|');
+      const actualFiles = [...changed].sort().join('|');
+      if (expectedFiles !== actualFiles) mismatch = 'changed file set mismatch';
+      const hashes = (manifest.fileHashes && typeof manifest.fileHashes === 'object') ? manifest.fileHashes as Record<string, string> : {};
+      for (const f of changed) {
+        try {
+          const buf = readFileSync(join(workspace, f));
+          const h = createHash('sha256').update(buf).digest('hex');
+          if (hashes[f] && hashes[f] !== h) { mismatch = `file content changed after verification: ${f}`; break; }
+        } catch {
+          if (hashes[f] && hashes[f] !== 'deleted-or-missing') { mismatch = `verified file missing: ${f}`; break; }
+        }
+      }
+    }
+    if (mismatch) {
+      db.prepare(`UPDATE remediations SET status = 'not_proven', error = ? WHERE id = ?`).run(`Patch integrity invalidated before PR: ${mismatch}`, remediation.id);
+      throw new Error(`refusing to open a PR: verified patch integrity check failed (${mismatch}); re-run remediation`);
+    }
+  }
 
   report(35, 'requesting a repository-scoped GitHub token');
   const token = await installationToken(db, config, repo.installation_id);

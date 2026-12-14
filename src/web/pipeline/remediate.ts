@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Database, DriftRow, InvestigationRow, RemediationRow, RepoRow } from '../db.ts';
 import type { WebConfig } from '../config.ts';
 import { newId, nowIso } from '../db.ts';
+import { createHash } from 'node:crypto';
 import { runFix } from '../../agent/fixRun.ts';
 import type { FixArgs } from '../../agent/fixRun.ts';
 import { serializeBaseline } from '../../observer/baseline.ts';
@@ -10,6 +11,7 @@ import type { Baseline } from '../../observer/types.ts';
 import { capturePatch, gitHead, resetWorkspaceForRemediation } from '../workspaces.ts';
 import { evidenceBody, parseChangeEvent, parseImpacts } from './shared.ts';
 import { syncArtifactsDir } from './sync.ts';
+import { appendRemediationEvent } from './events.ts';
 
 export interface RemediateDeps {
   db: Database;
@@ -83,7 +85,7 @@ export async function remediateDrift(
   report: (progress: number, message: string) => void,
 ): Promise<RemediateResult> {
   const { db, config } = deps;
-  const agentCmd = deps.agentCmd ?? config.agentCmd;
+  const agentCmd = deps.agentCmd ?? repo.agent_cmd ?? config.agentCmd;
   const event = parseChangeEvent(drift.payload);
   if (!event) throw new Error('stored drift event is malformed');
   const investigation = getInvestigation(db, drift.id);
@@ -127,6 +129,8 @@ export async function remediateDrift(
   const baselinePath = join(remediationDir, 'baseline.json');
   await writeFile(baselinePath, serializeBaseline(baselineForEvent(event, body)), 'utf8');
 
+  const timeoutMs = (typeof (repo as any).agent_timeout_ms === 'number' && (repo as any).agent_timeout_ms > 0) ? (repo as any).agent_timeout_ms : config.agentTimeoutMs;
+  const maxRounds = (typeof (repo as any).max_rounds === 'number' && (repo as any).max_rounds > 0) ? Math.min(10, Math.floor((repo as any).max_rounds)) : 2;
   const args: FixArgs = {
     repo: workspace,
     watch: [{ id: event.sourceId, url: event.after.url, kind: event.sourceKind }],
@@ -138,26 +142,106 @@ export async function remediateDrift(
     watchOnly: true,
     agent: agentCmd,
     base,
-    test: config.testCmd,
-    maxRounds: 2,
+    test: repo.test_cmd ?? config.testCmd,
+    maxRounds,
     allowDirty: true,
     prepareOnly: false,
   };
 
   report(25, 'agent is preparing the fix');
+  const started = Date.now();
+  const runId = remediationId + ':' + String(started);
+  let seq = 0;
+  const ev = (eventType: string, actor: 'driftlock'|'agent'|'proof'|'github'|'system', status: string, metadata: Record<string, unknown> = {}, extra: Partial<{command:string;exitCode:number|null;durationMs:number|null;filePaths:string[]}> = {}) => {
+    seq += 1;
+    try { appendRemediationEvent(db, { remediationId, runId, seq, eventType, actor, status, metadata, command: extra.command ?? null, exitCode: extra.exitCode ?? null, durationMs: extra.durationMs ?? null, filePaths: extra.filePaths ?? [] }); } catch { /* never fail remediation on log write */ }
+  };
+  const runMeta: Record<string, unknown> = {
+    agentCmd,
+    testCmd: repo.test_cmd ?? config.testCmd,
+    base,
+    workspace,
+    runId,
+    startedAt: new Date(started).toISOString(),
+    timeoutMs,
+    maxRounds,
+  };
+  // persist agent identity before run
+  db.prepare(`UPDATE remediations SET agent_cmd = ?, run_meta = ? WHERE id = ?`).run(agentCmd, JSON.stringify(runMeta), remediationId);
+  ev('run.started', 'driftlock', 'running', { agentCmd, testCmd: config.testCmd, base });
+  ev('workspace.prepared', 'driftlock', 'ok', { workspace });
+  ev('agent.invoked', 'agent', 'running', { agentCmd, maxRounds, timeoutMs }, { command: agentCmd });
+  args.onCommand = (cmdEv) => {
+    if (cmdEv.type === 'command.started') {
+      ev('command.started', 'agent', 'running', { command: cmdEv.command, round: cmdEv.round ?? null }, { command: cmdEv.command });
+    } else {
+      ev('command.finished', 'agent', cmdEv.exitCode === 0 ? 'ok' : 'error', {
+        command: cmdEv.command,
+        round: cmdEv.round ?? null,
+        exitCode: cmdEv.exitCode ?? null,
+        timedOut: cmdEv.timedOut === true,
+        outputTail: (cmdEv.output ?? '').slice(-2000),
+      }, { command: cmdEv.command, exitCode: cmdEv.exitCode ?? null, durationMs: cmdEv.durationMs ?? null });
+    }
+  };
   const result = await runFix(args);
+  runMeta.finishedAt = new Date().toISOString();
+  runMeta.durationMs = Date.now() - started;
+  runMeta.exitCode = result.code;
+  runMeta.reason = result.reason || null;
+  runMeta.packetPath = result.packetPath;
+  ev('agent.finished', 'agent', result.code === 0 ? 'ok' : 'error', { exitCode: result.code, reason: result.reason || null }, { exitCode: result.code, durationMs: Date.now() - started });
+
   if (!result.report) {
-    throw new Error(`remediation did not produce a verifiable report (exit ${result.code})`);
+    const why = result.reason.length > 0 ? `: ${result.reason}` : '';
+    const msg = `remediation did not produce a verifiable report (exit ${result.code})${why}`;
+    ev('run.failed', 'driftlock', 'failed', { reason: msg, exitCode: result.code });
+    db.prepare(`UPDATE remediations SET status = 'failed', error = ?, run_meta = ?, finished_at = ? WHERE id = ?`)
+      .run(msg, JSON.stringify(runMeta), nowIso(), remediationId);
+    throw new Error(msg);
   }
+  // Scope integrity: flag changes outside impacted source files and tests
+  const impactedFiles = new Set(impacts.map((i) => i.contract.file));
+  const outOfScope = result.report.changedFiles.filter((f) => !f.startsWith('.driftlock/') && !impactedFiles.has(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f) && !/_test\.\w+$/.test(f) && !f.includes('__tests__/'));
+  runMeta.outOfScopeFiles = outOfScope;
+  if (outOfScope.length > 0) {
+    // keep report but mark not proven; record
+    (result.report as any).proven = false;
+    (result.report as any).unverified = [...(result.report.unverified || []), `Out-of-scope files changed: ${outOfScope.join(', ')}`];
+  }
+  runMeta.changedFiles = result.report.changedFiles;
+
   report(85, 'capturing the proposed diff');
   const changed = result.report.changedFiles.filter((file) => !file.startsWith('.driftlock/'));
   const patch = await capturePatch(workspace, changed);
-  const status: RemediationRow['status'] = result.report.proven ? 'proven' : 'not_proven';
+  const patchDigest = createHash('sha256').update(patch).digest('hex');
+  // manifest covers base commit + changed files + per-file content hashes + patch
+  const fileHashes: Record<string, string> = {};
+  for (const f of changed) {
+    try {
+      const full = join(workspace, f);
+      const buf = readFileSync(full);
+      fileHashes[f] = createHash('sha256').update(buf).digest('hex');
+    } catch {
+      fileHashes[f] = 'deleted-or-missing';
+    }
+  }
+  const manifest = { baseCommit: base, changedFiles: [...changed].sort(), fileHashes, patchDigest, patchLength: patch.length };
+  runMeta.patchDigest = patchDigest;
+  runMeta.baseCommit = base;
+  runMeta.patchManifest = manifest;
+
+  // State transition: if proof gates are running, mark as verifying
+  // If proof passes, mark as proven; if fails, mark as not_proven
+  const proofGateStatus: RemediationRow['status'] = result.report.proven ? 'proven' : 'not_proven';
+  const gates = (result.report.proof?.gates ?? []).map((g:any)=>({name:g.name,passed:g.passed}));
+  ev('proof.completed', 'proof', status, { proven: result.report.proven, gates, changedFiles: changed, outOfScope, patchDigest }, { filePaths: changed });
+  ev('run.finished', 'driftlock', status, { proven: result.report.proven, patchDigest });
 
   db.prepare(`
-    UPDATE remediations SET status = ?, report = ?, diff = ?, changed_files = ?, finished_at = ?
+    UPDATE remediations SET status = ?, report = ?, diff = ?, changed_files = ?, run_meta = ?, finished_at = ?
     WHERE id = ?
-  `).run(status, JSON.stringify(result.report), patch, JSON.stringify(changed), nowIso(), remediationId);
+  `).run(status, JSON.stringify(result.report), patch, JSON.stringify(changed), JSON.stringify(runMeta), nowIso(), remediationId);
 
   return {
     remediationId,

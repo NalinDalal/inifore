@@ -159,7 +159,12 @@ export async function resetWorkspaceForRemediation(
     dirty = (await git(workspace, ['status', '--porcelain']))
       .split('\n')
       .map((line) => line.trim())
-      .filter((line) => line.length > 0);
+      .filter((line) => line.length > 0)
+      .filter((line) => {
+        // ignore inifore engine artifacts; they are not user changes
+        const path = line.slice(3).trim();
+        return path !== '.driftlock' && !path.startsWith('.driftlock/') && !path.startsWith('.driftlock\\');
+      });
   } catch {
     throw new Error(`workspace is not a git repository: ${workspace}`);
   }

@@ -1,0 +1,56 @@
+# Evaluation Case: Stripe/Python Discovery
+# Discovery-only case — verifies provider detection and version inference.
+# No remediation expected (no breaking change introduced in this repo).
+
+id: "SNA-PYTHON-v1"
+repoPath: "/tmp/dlb-repo-b"
+baseCommit: "c059752"  # git commit SHA at start
+
+provider: "Stripe"
+sdkName: "stripe"
+sdkVersion: "14.25.0"
+apiVersion: null  # no explicit apiVersion in Python code → should be detected as floating
+
+# Before/After — this repo has no spec swap; discovery is the focus
+# The "before" is the original spec status quo; there is no "after" breaking change
+beforeSpec: |
+  {
+    "openapi": "3.0.0",
+    "info": { "title": "Stripe API (demo)", "version": "2024-06-20" },
+    "paths": {}
+  }
+
+afterSpec: beforeSpec  # No change; discovery verifies status quo
+
+introducedChange: "None — discovery-only case"
+
+# Expected: Stripe SDK detected from requirements.txt; apiVersion inferred as floating
+expectedAffectedLocations: []
+expectedRemediation: "N/A — discovery case only"
+
+# Test expectations — no test changes expected
+testCommand: "bun test test/"
+expectedTestsBefore: 0
+expectedTestsAfter: 0
+testsShouldBePreserved: []
+
+# Failure taxonomy
+detectionExpected: true      # Should detect Stripe SDK
+impactExpected: false        # No drift expected, so no impact analysis
+fixExpected: false           # No fix expected
+verificationExpected: false  # No verification gate expected
+testIntegrityExpected: true  # Tests should remain unchanged
+safeFailureExpected: false
+
+# Actual results — populated after harness runs
+detectionActual: false
+impactActual: false
+fixActual: false
+verificationActual: false
+testIntegrityActual: false
+safeFailureActual: false
+blockReason: null
+
+verdict: "inconclusive"
+reviewedBy: ""
+reviewedAt: ""

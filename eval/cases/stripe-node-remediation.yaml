@@ -1,0 +1,111 @@
+# Evaluation Case: Stripe/Node Remediation
+# A complete end-to-end remediation run with a known breaking API change.
+# This is the "proven" benchmark case.
+
+id: "SNA-NODE-v1"
+repoPath: "/tmp/track1-repo"  # Stripe/Node repo with apiVersion 2024-06-20
+baseCommit: "323f7cd"        # git commit SHA at start
+
+provider: "Stripe"
+sdkName: "stripe"
+sdkVersion: "^14.25.0"
+apiVersion: "2024-06-20"  # explicitly pinned in code
+
+# Before/After specs — old has `username`, new has `userName`
+beforeSpec: |
+  {
+    "openapi": "3.0.0",
+    "info": { "title": "Stripe API", "version": "2024-06-20" },
+    "paths": {
+      "/v1/customers/{id}": {
+        "get": {
+          "responses": {
+            "200": {
+              "description": "ok",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "username": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+afterSpec: |
+  {
+    "openapi": "3.0.0",
+    "info": { "title": "Stripe API", "version": "2024-08-01" },
+    "paths": {
+      "/v1/customers/{id}": {
+        "get": {
+          "responses": {
+            "200": {
+              "description": "ok",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "userName": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+introducedChange: "Stripe API customer object: `username` field removed, `userName` added"
+
+# Expected affected locations (exact file:line where `.username` or `userName` is read)
+expectedAffectedLocations: [
+  "src/api/users.ts:13",     # .username read in getCustomer return
+  "src/components/UserCard.tsx:6",  # userName prop display
+  "src/server/handler.ts:5",  # userName in response
+  "src/api/users.test.ts:5"   # test expects customer.userName
+]
+
+expectedRemediation: "Rename all `userName`/`username` references to `username` to match Stripe API; update tests accordingly."
+
+# Test expectations
+testCommand: "bun test test/"
+expectedTestsBefore: 1
+expectedTestsAfter: 1  # test should still pass after rename (just different field access)
+testsShouldBePreserved: [
+  "Stripe customer userName"  # the test name must not be weakened/removed
+]
+
+# Failure taxonomy — evaluator-declared
+detectionExpected: true
+impactExpected: true
+fixExpected: true
+verificationExpected: true
+testIntegrityExpected: true
+safeFailureExpected: false
+
+# Actual results — populated after harness runs
+detectionActual: false
+impactActual: false
+fixActual: false
+verificationActual: false
+testIntegrityActual: false
+safeFailureActual: false
+blockReason: null
+
+# Verdict — initially unknown; set after review
+verdict: "inconclusive"
+reviewedBy: ""
+reviewedAt: ""

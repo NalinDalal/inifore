@@ -112,6 +112,7 @@ export interface RepoDetailInput {
   activeSyncJobId: string | null;
   agentConfigured: boolean;
   githubReady: boolean;
+  discovery?: Record<string, unknown> | null;
 }
 
 export function renderRepoDetail(input: RepoDetailInput): string {
@@ -187,10 +188,57 @@ export function renderRepoDetail(input: RepoDetailInput): string {
           <p class="muted" style="margin-top:4px">Detection and proof need no agent. Only investigation classification and fix generation do.</p>
         </div>
       </section>
+      ${renderDiscovery(input)}
+      ${renderRepoConfig(input)}
     </div>
   </div>`;
 }
 
 function csrfInput(csrf: string): string {
   return `<input type="hidden" name="_csrf" value="${escapeHtml(csrf)}">`;
+}
+
+function asArray(v: unknown): unknown[] { return Array.isArray(v) ? v : []; }
+function asObj(v: unknown): Record<string, unknown> | null { return typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null; }
+
+function renderDiscovery(input: RepoDetailInput): string {
+  const d = input.discovery;
+  if (!d) return `<section class="panel"><div class="panel-head"><h2>Discovery</h2></div><div class="panel-body small muted">No discovery result yet. Run a sync to detect providers, SDKs, API versions, and contract sources.</div></section>`;
+  const providers = asArray(d.providers).map(asObj).filter(Boolean) as Record<string, unknown>[];
+  const sdks = asArray(d.sdks).map(asObj).filter(Boolean) as Record<string, unknown>[];
+  const versions = asArray(d.apiVersions).map(asObj).filter(Boolean) as Record<string, unknown>[];
+  const selected = asArray(d.selected).map(asObj).filter(Boolean) as Record<string, unknown>[];
+  const unresolved = asArray(d.unresolved).map(asObj).filter(Boolean) as Record<string, unknown>[];
+  const warnings = asArray(d.warnings).filter((x): x is string => typeof x === 'string');
+  return `<section class="panel">
+    <div class="panel-head"><h2>Discovery</h2><span class="tiny muted">Evidence-based, persisted</span></div>
+    <div class="panel-body small" style="display:grid;gap:10px">
+      <div><div class="strong">Detected providers</div>${providers.length === 0 ? '<div class="muted">None detected.</div>' : `<ul class="small">${providers.map((p)=>`<li>${escapeHtml(String(p.name))} ${badge(String(p.confidence ?? 'low'), p.confidence==='high'?'ok':p.confidence==='medium'?'warn':'neutral')}</li>`).join('')}</ul>`}</div>
+      <div><div class="strong">SDKs</div>${sdks.length === 0 ? '<div class="muted">None detected.</div>' : `<ul class="small">${sdks.map((s)=>`<li class="mono">${escapeHtml(String(s.provider))}: ${escapeHtml(String(s.packageName))}@${escapeHtml(String(s.version ?? 'unknown'))} <span class="muted">(${escapeHtml(String(s.manifest))})</span></li>`).join('')}</ul>`}</div>
+      <div><div class="strong">API version inference</div>${versions.length === 0 ? '<div class="muted">No explicit API version found in code/config.</div>' : `<ul class="small">${versions.map((v)=>`<li>${escapeHtml(String(v.provider))}: <span class="mono">${escapeHtml(String(v.version ?? 'unresolved'))}</span> ${badge(String(v.confidence ?? 'low'), v.confidence==='high'?'ok':'warn')} <span class="muted">${escapeHtml(String(v.source))}</span></li>`).join('')}</ul>`}</div>
+      <div><div class="strong">Selected contract sources</div>${selected.length === 0 ? '<div class="muted">No contract selected. Add .driftlockrc.json or a source.</div>' : `<ul class="small">${selected.map((c)=>`<li><span class="mono">${escapeHtml(String(c.provider))}</span> ${badge(String(c.resolution ?? 'unknown'), c.resolution==='pinned'||c.resolution==='exact'?'ok':c.resolution==='floating'?'warn':'danger')} <span class="mono tiny">${escapeHtml(String(c.url))}</span><div class="muted tiny">${escapeHtml(String(c.reason ?? ''))}</div></li>`).join('')}</ul>`}</div>
+      ${unresolved.length > 0 ? `<div><div class="strong">Unresolved / ambiguous</div><ul class="small">${unresolved.map((u)=>`<li><span class="mono">${escapeHtml(String(u.provider))}</span>: ${escapeHtml(String(u.reason ?? ''))}</li>`).join('')}</ul></div>` : ''}
+      ${warnings.length > 0 ? `<p class="notice notice-warn small">${warnings.map(escapeHtml).join('<br>')}</p>` : ''}
+    </div>
+  </section>`;
+}
+
+function renderRepoConfig(input: RepoDetailInput): string {
+  const r = input.repo.repo as any;
+  return `<section class="panel">
+    <div class="panel-head"><h2>Repository settings</h2><span class="tiny muted">Per-repo; isolated</span></div>
+    <div class="panel-body">
+      <form method="post" action="/repos/${escapeHtml(input.repo.repo.id)}/settings" class="stack">
+        ${csrfInput(input.csrf)}
+        <div class="form-row"><label for="test-cmd">Test command</label><input id="test-cmd" name="test_cmd" type="text" value="${escapeHtml(String(r.test_cmd ?? ''))}" placeholder="npm test"><span class="hint">Runs in the repository workspace for preflight and proof.</span></div>
+        <div class="form-row"><label for="agent-cmd">Agent command</label><input id="agent-cmd" name="agent_cmd" type="text" value="${escapeHtml(String(r.agent_cmd ?? ''))}" placeholder="opencode run -m ..."><span class="hint">Overrides DRIFTLOCK_AGENT_CMD for this repo only.</span></div>
+        <div class="form-row"><label for="agent-provider">Agent provider (label)</label><input id="agent-provider" name="agent_provider" type="text" value="${escapeHtml(String(r.agent_provider ?? ''))}" placeholder="opencode"></div>
+        <div class="form-row"><label for="agent-model">Agent model (label)</label><input id="agent-model" name="agent_model" type="text" value="${escapeHtml(String(r.agent_model ?? ''))}" placeholder="google/gemini-3.5-flash-lite"></div>
+        <div class="form-row"><label for="agent-timeout">Agent/test timeout (ms)</label><input id="agent-timeout" name="agent_timeout_ms" type="number" min="1000" value="${escapeHtml(String(r.agent_timeout_ms ?? ''))}" placeholder="600000"></div>
+        <div class="form-row"><label for="max-rounds">Max agent rounds</label><input id="max-rounds" name="max_rounds" type="number" min="1" max="10" value="${escapeHtml(String(r.max_rounds ?? ''))}" placeholder="2"></div>
+        <div class="form-row"><label for="provider-override">Provider/contract override (URL or empty)</label><input id="provider-override" name="provider_override" type="text" value="${escapeHtml(String(r.provider_override ?? ''))}" placeholder="https://.../openapi.json"><span class="hint">Advanced override. Prefer .driftlockrc.json or auto-discovery.</span></div>
+        <div><button class="btn" type="submit">Save settings</button></div>
+      </form>
+    </div>
+  </section>`;
 }

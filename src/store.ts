@@ -1,8 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Contract } from './contract/types.ts';
+import type { Database } from '../db.ts';
 import type { WatchSource } from './observer/types.ts';
-import { dedupeSources, parseWatchFile, sourcesFromProviders } from './observer/sources.ts';
+import { dedupeSources, parseWatchFile } from './observer/sources.ts';
+import { sourcesFromProviders } from './observer/sources.ts';
+export { openDatabase } from './web/db.ts';
 import type { ProviderUsage } from './types.ts';
 
 /** Reads a file, null when absent or unreadable. */
@@ -64,11 +67,41 @@ export async function collectSources(
   repo: string,
   watch: readonly WatchSource[] = [],
   options: { watchOnly?: boolean } = {},
+  db: Database | null = null,
 ): Promise<WatchSource[]> {
   if (options.watchOnly) return dedupeSources([...watch]);
+
+  // If a database is available, check repo_sources for persisted local specs first.
+  // These are the discovery results from the sync pipeline and must take precedence
+  // over remote registry/changelog sources to prevent silent source replacement.
+  // If the table doesn't exist or queries fail, fall through to default behavior.
+  let dbSources: WatchSource[] = [];
+  if (db) {
+    try {
+      const rows = db.prepare('SELECT * FROM repo_sources WHERE repo_id = ? ORDER BY provider, kind').all(repo);
+      for (const row of rows) {
+        if (row.kind !== 'spec') continue;
+        const origin = row.origin === 'registry' ? 'registry' : 'custom';
+        dbSources.push({
+          id: String(row.id),
+          url: String(row.url),
+          kind: row.kind,
+          provider: String(row.provider),
+          label: String(row.label),
+          origin,
+        });
+      }
+    } catch {
+      // repo_sources table doesn't exist or is inaccessible; use default behavior
+    }
+  }
+
   const providers = await loadProviders(repo);
   const fromFile = parseWatchFile(await readIfPresent(join(repo, '.driftlock', 'watch.json')));
-  return dedupeSources([...watch, ...fromFile, ...sourcesFromProviders(providers)]);
+
+  // Persisted local specs (from db) take priority, then explicit/watch sources,
+  // then file watch sources, then provider-derived sources (registry/changelog last).
+  return dedupeSources([...watch, ...fromFile, ...dbSources, ...sourcesFromProviders(providers)]);
 }
 
 function isProviderUsage(value: unknown): value is ProviderUsage {

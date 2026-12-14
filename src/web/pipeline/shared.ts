@@ -204,8 +204,9 @@ export interface VerifiedLocation {
 export async function verifyLocations(
   workspace: string,
   claims: readonly string[],
-  fieldName: string | null,
+  fieldNames: readonly string[],
 ): Promise<VerifiedLocation[]> {
+  const fields = fieldNames.map((name) => name.trim()).filter((name) => name.length > 0);
   const out: VerifiedLocation[] = [];
   for (const claim of claims.slice(0, 40)) {
     const parsed = splitClaim(claim);
@@ -226,8 +227,10 @@ export async function verifyLocations(
     const lines = content.split('\n');
     const targetLine = parsed.line !== null && parsed.line >= 1 && parsed.line <= lines.length ? parsed.line : null;
     const snippet = targetLine ? lines[targetLine - 1] : null;
-    const fieldPresent = fieldName !== null && content.includes(fieldName);
-    const lineMatches = targetLine !== null && fieldName !== null && (lines[targetLine - 1] ?? '').includes(fieldName);
+    // A decision often cites one line per changed field, so every field the
+    // drift touched is a valid thing to find on the cited line.
+    const fieldPresent = fields.some((name) => content.includes(name));
+    const lineMatches = targetLine !== null && fields.some((name) => (lines[targetLine - 1] ?? '').includes(name));
     out.push({
       claim,
       path: parsed.path,
@@ -241,6 +244,33 @@ export async function verifyLocations(
     });
   }
   return out;
+}
+
+/**
+ * Citations the agent produced that neither the stored evidence nor the
+ * repository supports. A repository path that resolves to the changed field is
+ * supported evidence, so it must never be reported as invented.
+ */
+export function unsupportedCitations(
+  citations: readonly string[],
+  evidence: readonly string[],
+  verified: readonly VerifiedLocation[],
+): string[] {
+  const supported = new Set(evidence.map((item) => item.trim()));
+  for (const entry of verified) {
+    if (entry.verified) supported.add(entry.claim.trim());
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const citation of citations) {
+    const claim = citation.trim();
+    if (claim.length === 0 || seen.has(claim)) continue;
+    if (/^https?:\/\//i.test(claim)) continue;
+    if (supported.has(claim)) continue;
+    seen.add(claim);
+    out.push(claim);
+  }
+  return out.slice(0, 40);
 }
 
 function splitClaim(claim: string): { path: string; line: number | null } | null {

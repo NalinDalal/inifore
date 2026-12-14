@@ -83,7 +83,7 @@ const DRIFT_SELECT = `
   WHERE d.user_id = ? AND r.removed_at IS NULL
 `;
 
-export type DriftFilter = 'all' | 'breaking' | 'affected' | 'needs_review' | 'not_affected' | 'attention' | 'proven';
+export type DriftFilter = 'all' | 'breaking' | 'affected' | 'needs_review' | 'not_affected' | 'attention' | 'proven' | 'discovering' | 'awaiting_review';
 
 export function listDrift(db: Database, userId: string, options: { limit?: number; filter?: DriftFilter; repoId?: string } = {}): DriftListItem[] {
   const clauses: string[] = [];

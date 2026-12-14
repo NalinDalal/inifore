@@ -60,6 +60,7 @@ export function remediationStatusBadge(status: string): string {
   if (status === 'proven') return badge('proven', 'ok');
   if (status === 'not_proven') return badge('not proven', 'warn');
   if (status === 'running') return badge('running', 'info');
+  if (status === 'verifying') return badge('verifying', 'info');
   if (status === 'queued') return badge('queued', 'neutral');
   return badge('failed', 'danger');
 }

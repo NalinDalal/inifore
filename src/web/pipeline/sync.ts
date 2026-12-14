@@ -15,6 +15,8 @@ import { registryForProviders } from '../../observer/registry.ts';
 import type { IngestState, NormalizedChangeEvent } from '../../observer/types.ts';
 import type { ContractInventory } from '../../contract/types.ts';
 import { ensureWorkspace } from '../workspaces.ts';
+import { readRepoConfig } from '../repoSources.ts';
+import { discoverRepository, discoverySummary } from '../discovery.ts';
 import { kvGet, kvSet, severityOf, sourceRowId, storeEvidence } from './shared.ts';
 
 export interface SyncDeps {
@@ -40,20 +42,55 @@ function toRegistrySource(row: RepoSourceRow): RegistryLikeSource {
   return { id: row.id, url: row.url, kind: row.kind, provider: row.provider };
 }
 
-/** Auto-monitor only the machine-readable spec, so the feed stays signal. */
-function ensureSources(db: Database, repo: RepoRow, providerNames: readonly string[]): number {
+/**
+ * Auto-monitor only machine-readable specs by default, so the feed stays signal.
+ *
+ * Preference: declared config > local discovered specs > inferred registry
+ * (with explicit version/provenance). Manual UI sources are an override and
+ * are never overwritten. Discovery evidence is always persisted.
+ */
+async function ensureSources(
+  db: Database,
+  repo: RepoRow,
+  providerNames: readonly string[],
+  workspace: string,
+  files: readonly import('../../types.ts').SourceFile[],
+): Promise<{ count: number; warnings: string[] }> {
+  const declared = await readRepoConfig(workspace);
+  const override = (repo.provider_override ?? '').trim();
+  const declaredWithOverride = override
+    ? [{ provider: 'override', kind: 'spec' as const, label: 'provider override', url: override }, ...declared]
+    : declared;
+  const discovery = await discoverRepository({
+    workspace,
+    files,
+    detectedProviderNames: providerNames,
+    declaredSources: declaredWithOverride,
+  });
+  kvSet(db, repo.id, 'discovery-result', JSON.stringify(discoverySummary(discovery)));
+  // also persist a compact status
+  kvSet(db, repo.id, 'discovery-status', JSON.stringify({
+    at: nowIso(),
+    providers: discovery.providers.map((p) => p.name),
+    selected: discovery.selected.map((s) => ({ provider: s.provider, label: s.label, resolution: s.resolution, origin: s.origin, url: s.url, version: s.version })),
+    unresolved: discovery.unresolved.map((u) => ({ provider: u.provider, reason: u.reason })),
+    warnings: discovery.warnings,
+  }));
+
   const existing = db.prepare('SELECT * FROM repo_sources WHERE repo_id = ?').all(repo.id);
-  if (existing.length > 0) return existing.length;
-  const known = new Set(providerNames.map((name) => name.toLowerCase()));
-  const sources = registryForProviders([...known]).filter((source) => source.kind === 'spec');
+  if (existing.length > 0) return { count: existing.length, warnings: discovery.warnings };
+
   const insert = db.prepare(`
     INSERT INTO repo_sources (id, repo_id, provider, kind, label, url, origin, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'registry', ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  for (const source of sources) {
-    insert.run(sourceRowId(source.provider, source.kind, source.label, repo.id, source.url), repo.id, source.provider, source.kind, source.label, source.url, nowIso());
+  // Only auto-insert spec sources by default (signal). Keep provenance in origin.
+  const specs = discovery.selected.filter((s) => s.kind === 'spec');
+  for (const source of specs) {
+    const origin = source.origin === 'declared' ? 'custom' : source.origin === 'local' ? 'custom' : 'registry';
+    insert.run(sourceRowId(source.provider, source.kind, source.label, repo.id, source.url), repo.id, source.provider, source.kind, source.label, source.url, origin, nowIso());
   }
-  return sources.length;
+  return { count: specs.length, warnings: discovery.warnings };
 }
 
 function insertEvent(
@@ -119,7 +156,8 @@ export async function syncRepository(
   await writeFile(join(dir, 'inventory.json'), `${JSON.stringify(inventory, null, 2)}\n`, 'utf8');
 
   const detectedProviders = inventory.providers.map((provider) => provider.name);
-  ensureSources(db, repo, detectedProviders);
+  const ensured = await ensureSources(db, repo, detectedProviders, workspace, files);
+  const discoveryWarnings = ensured.warnings;
   const sourceRows = db.prepare('SELECT * FROM repo_sources WHERE repo_id = ? ORDER BY provider, kind').all(repo.id);
   const sources: RegistryLikeSource[] = [];
   for (const row of sourceRows) {
@@ -160,9 +198,10 @@ export async function syncRepository(
   }
 
   const now = nowIso();
-  const status = errors.length > 0 ? 'degraded' : 'ok';
+  const allNotes = [...errors, ...discoveryWarnings.map((w) => `discovery: ${w}`)];
+  const status = errors.length > 0 ? 'degraded' : (discoveryWarnings.length > 0 ? 'ok' : 'ok');
   db.prepare('UPDATE repos SET last_synced_at = ?, last_sync_status = ?, last_sync_error = ? WHERE id = ?')
-    .run(now, status, errors.length > 0 ? errors.slice(0, 5).join('; ') : null, repo.id);
+    .run(now, status, allNotes.length > 0 ? allNotes.slice(0, 5).join('; ') : null, repo.id);
 
   report(95, 'recording evidence');
   return {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { DriftEvent } from './observer/types.ts';
 import type { Impact } from './contract/types.ts';
 import { emptyBaseline, parseBaseline, serializeBaseline } from './observer/baseline.ts';
@@ -8,13 +8,18 @@ import { httpFetcher } from './observer/fetchSource.ts';
 import { observe } from './observer/observe.ts';
 import { parseObserveArgs } from './observer/args.ts';
 import { matchImpacts } from './contract/match.ts';
-import { collectSources, loadContracts, readIfPresent } from './store.ts';
+import { collectSources, loadContracts, readIfPresent, openDatabase } from './store.ts';
 
 async function main(argv: readonly string[]): Promise<number> {
   const args = parseObserveArgs(argv);
   const driftDir = join(args.repo, '.driftlock');
 
-  const sources = await collectSources(args.repo, args.watch, { watchOnly: args.watchOnly });
+  // Open database to check for persisted local specifications from the sync pipeline.
+  // The sync pipeline creates .driftlock/repo-sources.db; fall back gracefully if absent.
+  const dbPath = resolve(args.repo, '.driftlock', 'repo-sources.db');
+  const db = dbPath && dbPath !== '.' ? openDatabase(dbPath) : null;
+
+  const sources = await collectSources(args.repo, args.watch, { watchOnly: args.watchOnly }, db);
 
   if (sources.length === 0) {
     console.error('no sources to watch: run `node src/cli.ts <repo> --out .driftlock` first,');

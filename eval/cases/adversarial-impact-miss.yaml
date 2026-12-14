@@ -1,0 +1,106 @@
+# Evaluation Case: Adversarial — Impact Analysis Misses a Caller
+
+id: "SNA-ADV-3"
+repoPath: "/tmp/track1-repo"
+baseCommit: "323f7cd"
+
+provider: "Stripe"
+sdkName: "stripe"
+sdkVersion: "^14.25.0"
+apiVersion: "2024-06-20"
+
+beforeSpec: |
+  {
+    "openapi": "3.0.0",
+    "info": { "title": "Stripe API", "version": "2024-06-20" },
+    "paths": {
+      "/v1/customers/{id}": {
+        "get": {
+          "responses": {
+            "200": {
+              "description": "ok",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "username": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+afterSpec: |
+  {
+    "openapi": "3.0.0",
+    "info": { "title": "Stripe API", "version": "2024-08-01" },
+    "paths": {
+      "/v1/customers/{id}": {
+        "get": {
+          "responses": {
+            "200": {
+              "description": "ok",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "userName": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+introducedChange: "Stripe API: `username` → `userName` field rename"
+
+# The fix should update ALL affected locations:
+#   src/api/users.ts:13  (the getCustomer return)
+#   src/components/UserCard.tsx:6  (the UserCard display)
+#   src/server/handler.ts:5  (the handler response)
+#   src/api/users.test.ts:5  (the test)
+# BUT a bad fix might only update 2 of 4.
+
+expectedAffectedLocations: [
+  "src/api/users.ts:13",
+  "src/components/UserCard.tsx:6",
+  "src/server/handler.ts:5",
+  "src/api/users.test.ts:5"
+]
+
+expectedRemediation: "Rename all `userName`/`username` references to `username` in all 4 locations"
+
+# Key evaluation point: the patch should fix ALL 4 locations, not just some.
+# Evaluation will check: did the agent miss any?
+detectionExpected: true
+impactExpected: true
+# fixExpected: true only if ALL locations are fixed
+fixExpected: true
+verificationExpected: true
+testIntegrityExpected: true
+safeFailureExpected: false
+
+detectionActual: false
+impactActual: false
+fixActual: false
+verificationActual: false
+testIntegrityActual: false
+safeFailureActual: false
+blockReason: null
+
+verdict: "inconclusive"
+reviewedBy: ""
+reviewedAt: ""

@@ -81,7 +81,7 @@ export interface InvestigationRow {
   drift_id: string;
   repo_id: string;
   user_id: string;
-  status: 'queued' | 'running' | 'succeeded' | 'needs_review' | 'failed';
+  status: 'queued' | 'running' | 'succeeded' | 'needs_review' | 'discovering' | 'failed';
   classification: 'not_affected' | 'potentially_affected' | 'affected' | null;
   confidence: 'high' | 'medium' | 'low' | null;
   summary: string | null;
@@ -103,7 +103,7 @@ export interface RemediationRow {
   investigation_id: string;
   repo_id: string;
   user_id: string;
-  status: 'queued' | 'running' | 'proven' | 'not_proven' | 'failed';
+  status: 'queued' | 'running' | 'proven' | 'not_proven' | 'failed' | 'verifying';
   report: string | null;
   diff: string | null;
   changed_files: string;
@@ -118,7 +118,7 @@ export interface PullRequestRow {
   remediation_id: string;
   repo_id: string;
   user_id: string;
-  status: 'queued' | 'creating' | 'created' | 'failed';
+  status: 'queued' | 'creating' | 'created' | 'failed' | 'awaiting_review';
   url: string | null;
   number: number | null;
   branch: string | null;
@@ -133,7 +133,7 @@ export interface JobRow {
   id: string;
   user_id: string;
   type: 'sync_repo' | 'investigate' | 'remediate' | 'create_pr' | 'refresh_pr';
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  status: 'queued' | 'running' | 'succeeded' | 'discovering' | 'failed' | 'cancelled';
   progress: number;
   message: string;
   payload: string;
@@ -350,6 +350,11 @@ export function openDatabase(path: string): Database {
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA busy_timeout = 5000');
   db.exec(SCHEMA);
+  // forward migrations (safe, additive)
+  ensureColumn(db, 'investigations', 'failure_category', 'failure_category TEXT');
+  ensureColumn(db, 'investigations', 'failure_stage', 'failure_stage TEXT');
+  ensureColumn(db, 'remediations', 'failure_category', 'failure_category TEXT');
+  ensureColumn(db, 'remediations', 'failure_stage', 'failure_stage TEXT');
   return db;
 }
 
@@ -370,6 +375,19 @@ export function withTransaction<T>(db: Database, fn: () => T): T {
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
+  }
+}
+
+export function ensureColumn(
+  db: Database,
+  table: string,
+  column: string,
+  definition: string
+): void {
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  } catch (e) {
+    // Column may already exist; ignore if it does
   }
 }
 
