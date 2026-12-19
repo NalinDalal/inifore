@@ -32,6 +32,8 @@ export interface SourceFile {
 
 export interface ProviderUsage {
   name: string;
+  /** False when derived from an unrecognized host or package (no provider mapping). */
+  recognized: boolean;
   changelog: string | null;
   spec: string | null;
   patterns: Pattern[];

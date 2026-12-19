@@ -73,22 +73,63 @@ async function git(root: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
+interface ProviderAttribution {
+  name: string;
+  recognized: boolean;
+}
+
+/**
+ * Third-party APIs are never silently dropped: a finding with no known
+ * provider is surfaced under its external host or SDK package name, marked
+ * unrecognized so the report asks for a mapping instead of hiding it.
+ */
+function attributionOf(finding: Finding): ProviderAttribution | null {
+  if (finding.provider) return { name: finding.provider, recognized: true };
+  if (finding.pattern === 'direct-http' && finding.target) {
+    const host = externalHost(finding.target);
+    if (host) return { name: host, recognized: false };
+    return null;
+  }
+  if (finding.pattern === 'sdk' && finding.target) {
+    return { name: finding.target, recognized: false };
+  }
+  return null;
+}
+
+function externalHost(url: string): string | null {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!host.includes('.')) return null;
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.test') || host.endsWith('.example')) return null;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return null;
+  return host;
+}
+
 function groupByProvider(findings: readonly Finding[]): ProviderUsage[] {
   const groups = new Map<string, ProviderUsage>();
 
   for (const finding of findings) {
-    if (!finding.provider) continue;
-    let group = groups.get(finding.provider);
+    const attribution = attributionOf(finding);
+    if (!attribution) continue;
+    const key = attribution.recognized
+      ? `known:${attribution.name}`
+      : `unknown:${attribution.name.toLowerCase()}`;
+    let group = groups.get(key);
     if (!group) {
-      const meta = metaFor(finding.provider);
+      const meta = attribution.recognized ? metaFor(attribution.name) : null;
       group = {
-        name: finding.provider,
+        name: attribution.name,
+        recognized: attribution.recognized,
         changelog: meta?.changelog || null,
         spec: meta?.spec || null,
         patterns: [],
         findings: [],
       };
-      groups.set(finding.provider, group);
+      groups.set(key, group);
     }
     group.findings.push(finding);
     if (!group.patterns.includes(finding.pattern)) {
@@ -96,7 +137,10 @@ function groupByProvider(findings: readonly Finding[]): ProviderUsage[] {
     }
   }
 
-  return [...groups.values()].sort((a, b) => b.findings.length - a.findings.length);
+  return [...groups.values()].sort((a, b) => {
+    if (a.recognized !== b.recognized) return a.recognized ? -1 : 1;
+    return b.findings.length - a.findings.length;
+  });
 }
 
 function countByPattern(findings: readonly Finding[]): Record<string, number> {

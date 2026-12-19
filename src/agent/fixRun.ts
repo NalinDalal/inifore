@@ -76,14 +76,10 @@ async function listChangedFiles(repo: string): Promise<string[]> {
   }
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 async function runAgent(repo: string, agentCmd: string, prompt: string, quiet: boolean, timeoutMs: number | undefined, onCommand: FixArgs['onCommand'], round: number): Promise<number | null> {
-  const command = `${agentCmd} ${shellQuote(prompt)}`;
   onCommand?.({ type: 'command.started', command: agentCmd, cwd: repo, round });
-  const res = await runCommandCapture(repo, command, { timeoutMs, maxOutput: 8000 });
+  // The prompt is passed as one argv element; no shell parsing happens.
+  const res = await runCommandCapture(repo, agentCmd, { timeoutMs, maxOutput: 8000, extraArgs: [prompt] });
   onCommand?.({ type: 'command.finished', command: agentCmd, cwd: repo, round, exitCode: res.exitCode, durationMs: res.durationMs, output: res.output, timedOut: res.timedOut });
   if (!quiet && res.output) console.log(res.output);
   return res.exitCode;

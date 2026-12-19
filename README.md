@@ -15,6 +15,30 @@ It is a harness: deterministic systems collect evidence and enforce safety; agen
 
 Human review is required. DriftLock never silently merges or deploys.
 
+## Install in a repository
+
+```bash
+node src/cli.ts init <repo> --baseline   # or: npm run init -- <repo> --baseline
+```
+
+`init` scans the repo, captures call-site contracts, discovers a provider source for every recognized/detected provider (with `.driftlockrc.json` overrides), and writes everything later CLIs and the web app need:
+
+- `.driftlock/inventory.json` + `inventory.md` — third-party API usage, with recognized providers grouped and unrecognized hosts/SDK packages listed as `(unrecognized)`
+- `.driftlock/contracts.json` — call-site contracts
+- `.driftlock/discovery.json` — resolved sources, resolutions/confidence, and unresolved providers with actionable reasons
+- `.driftlock/watch.json` — watch list consumed by `observe`
+- `.driftlock/baseline.json` — optional, written when `--baseline` is passed
+
+Declare sources for providers without a built-in spec/registry guess in `.driftlockrc.json`:
+
+```json
+{
+  "sources": [
+    { "provider": "Acme", "kind": "spec", "url": "https://api.acme.com/openapi.json" }
+  ]
+}
+```
+
 ## Quick demo (zero-upfront-cost, reproducible)
 
 ```bash
@@ -72,7 +96,7 @@ node src/agentic.ts --events .driftlock/observer/change-events.json --repos .dri
 
 ## Status
 
-MVP prototype with a working E2E demo and initial real-agent localization benchmark (N=3, encouraging but not production proof). See [LIMITATIONS.md](LIMITATIONS.md).
+Working E2E demo (scripted and real-agent), one-command `init` install, and 142 passing tests. Real-repo and live-GitHub-PR production validation still outstanding; see [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Docs
 

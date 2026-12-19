@@ -14,6 +14,9 @@
 - **Cost telemetry is partial.** DriftLock records duration/model/exit/log paths; token/USD cost depends on agent CLI reporting (`opencode stats`) and was not fully captured.
 - **Fix proof is scoped:** red/green/conformance + test-title integrity. It does not prove live API behavior, type-check correctness, or that the red gate fails for the intended specific tests only.
 - **PR creation** is local by default; draft PR opening requires remote + `gh` and was not demonstrated in this environment.
+- **Provider discovery auto-tracks only providers with built-in selection rules** (currently Stripe, GitHub, and Slack; Slack falls back to its changelog). Other detected providers are listed in inventory/discovery as unresolved unless a source is declared in `.driftlockrc.json`.
+- **Unrecognized third-party APIs are surfaced, not auto-monitored.** Unknown external hosts and API-ish SDK packages appear as `(unrecognized)` providers in the inventory and as unresolved in discovery; they need a declared source before drift can be tracked.
+- **Live GitHub App install/OAuth/draft-PR creation** in the web app is implemented but not verified against real GitHub credentials here.
 
 ## Safety caveats
 

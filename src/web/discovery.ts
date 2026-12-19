@@ -419,8 +419,10 @@ function pickStripeSpec(
   const reg = registryCandidates('Stripe');
   const spec = reg.find((c) => c.kind === 'spec');
   const changelog = reg.find((c) => c.kind === 'changelog');
-  const docs = reg.find((c) => c.kind === 'docs');
   const sdk = sdks.find((s) => s.provider === 'Stripe');
+  const announcement: ContractCandidate | null = changelog
+    ? { ...changelog, version: null, resolution: 'floating', confidence: 'low', reason: 'Stripe changelog (announcement context).', evidence: [{ kind: 'heuristic', detail: changelog.url }] }
+    : null;
 
   if (unique.length > 1) {
     return {
@@ -457,8 +459,7 @@ function pickStripeSpec(
         { kind: 'heuristic', detail: `Canonical Stripe OpenAPI spec: ${spec.url}` },
       ],
     }];
-    // also include changelog as announcement source (non-spec, useful context) - but keep spec as primary
-    if (docs) selected.push({ ...docs, version: pinned, resolution: 'floating', confidence: 'low', reason: 'Stripe upgrades docs (context only; not a versioned contract spec).', evidence: [{ kind: 'heuristic', detail: docs.url }] });
+    if (announcement) selected.push(announcement);
     return { selected, unresolved: [], warnings: [] };
   }
 
@@ -480,7 +481,7 @@ function pickStripeSpec(
     ],
   }];
   warnings.push('Stripe contract is floating (latest spec) because no explicit apiVersion was found; pin apiVersion for version-precise monitoring.');
-  if (changelog) selected.push({ ...changelog, version: null, resolution: 'floating', confidence: 'low', reason: 'Stripe changelog (announcement context).', evidence: [{ kind: 'heuristic', detail: changelog.url }] });
+  if (announcement) selected.push(announcement);
   return { selected, unresolved: [], warnings };
 }
 
@@ -492,29 +493,54 @@ function pickGenericSpec(
 ): { selected: ContractCandidate[]; unresolved: Array<{ provider: string; reason: string; evidence: DiscoveryEvidence[] }>; warnings: string[] } {
   const reg = registryCandidates(provider);
   const spec = reg.find((c) => c.kind === 'spec');
+  const changelog = reg.find((c) => c.kind === 'changelog');
+  const release = reg.find((c) => c.kind === 'release');
+  const docs = reg.find((c) => c.kind === 'docs');
   const pVersions = versions.filter((v) => v.provider === provider && v.version);
   const unique = [...new Set(pVersions.map((v) => v.version as string))];
   if (unique.length > 1) {
     return { selected: [], unresolved: [{ provider, reason: `Conflicting API versions found for ${provider} (${unique.join(', ')}); refusing to guess.`, evidence: pVersions.flatMap((v) => v.evidence) }], warnings: [] };
   }
-  if (!spec) {
-    return { selected: [], unresolved: [{ provider, reason: `No known contract spec source for ${provider}.`, evidence: [...allEvidence] }], warnings: [`No supported contract source for ${provider}; detection only.`] };
-  }
   const pinned = unique[0] ?? null;
-  return {
-    selected: [{
-      ...spec,
-      version: pinned,
-      resolution: pinned ? 'pinned' : 'floating',
-      confidence: pinned ? 'high' : 'medium',
-      reason: pinned
-        ? `${provider} version ${pinned} declared; monitoring canonical ${provider} spec.`
-        : `${provider} detected; monitoring canonical ${provider} spec (floating, no explicit version pinned).`,
-      evidence: [...pVersions.flatMap((v) => v.evidence), ...allEvidence.slice(0, 8)],
-    }],
-    unresolved: [],
-    warnings: pinned ? [] : [`${provider} contract is floating (no explicit version pinned).`],
-  };
+  const warnings: string[] = [];
+
+  if (!spec) {
+    // Providers such as Slack have no public machine-readable spec in the
+    // registry; still monitor their announcements instead of dropping them.
+    const fallback = changelog ?? release ?? docs;
+    if (!fallback) {
+      return { selected: [], unresolved: [{ provider, reason: `No contract source known for ${provider}.`, evidence: [...allEvidence] }], warnings: [] };
+    }
+    warnings.push(`${provider} has no machine-readable spec in the registry; monitoring the ${fallback.kind} source for announcements.`);
+    return {
+      selected: [{
+        ...fallback,
+        version: null,
+        resolution: 'floating',
+        confidence: 'medium',
+        reason: `${provider} detected; no machine-readable spec in the registry, monitoring the ${fallback.kind} source (floating).`,
+        evidence: [...pVersions.flatMap((v) => v.evidence), ...allEvidence.slice(0, 8), { kind: 'heuristic', detail: `Registry ${fallback.kind} source: ${fallback.url}` }],
+      }],
+      unresolved: [],
+      warnings,
+    };
+  }
+
+  const selected: ContractCandidate[] = [{
+    ...spec,
+    version: pinned,
+    resolution: pinned ? 'pinned' : 'floating',
+    confidence: pinned ? 'high' : 'medium',
+    reason: pinned
+      ? `${provider} version ${pinned} declared; monitoring canonical ${provider} spec.`
+      : `${provider} detected; monitoring canonical ${provider} spec (floating, no explicit version pinned).`,
+    evidence: [...pVersions.flatMap((v) => v.evidence), ...allEvidence.slice(0, 8)],
+  }];
+  if (pinned === null) warnings.push(`${provider} contract is floating (no explicit version pinned).`);
+  if (changelog) {
+    selected.push({ ...changelog, version: null, resolution: 'floating', confidence: 'low', reason: `${provider} changelog (announcement context).`, evidence: [{ kind: 'heuristic', detail: changelog.url }] });
+  }
+  return { selected, unresolved: [], warnings };
 }
 
 export interface DiscoverInput {
@@ -600,7 +626,7 @@ export async function discoverRepository(input: DiscoverInput): Promise<Discover
   const warnings: string[] = [];
 
   // 1. Declared sources win (explicit, from repo config).
-  const declared = (input.declaredSources ?? []).filter((s) => s.kind === 'spec');
+  const declared = [...(input.declaredSources ?? [])];
   if (declared.length > 0) {
     for (const d of declared) {
       selected.push({
@@ -610,7 +636,7 @@ export async function discoverRepository(input: DiscoverInput): Promise<Discover
         url: d.url,
         origin: 'declared',
         version: null,
-        resolution: 'pinned',
+        resolution: d.kind === 'spec' ? 'pinned' : 'floating',
         confidence: 'high',
         reason: `Declared by repository config (${'.driftlockrc.json'}).`,
         evidence: [{ kind: 'config', detail: `Declared source: ${d.url}`, file: '.driftlockrc.json' }],
@@ -663,7 +689,7 @@ export async function discoverRepository(input: DiscoverInput): Promise<Discover
       warnings.push(...res.warnings);
       continue;
     }
-    if (provider.name === 'GitHub' || provider.name === 'Slack') {
+    if (registryCandidates(provider.name).length > 0) {
       const res = pickGenericSpec(provider.name, pSdks, apiVersions, pEvidence);
       selected.push(...res.selected);
       unresolved.push(...res.unresolved);
@@ -672,10 +698,10 @@ export async function discoverRepository(input: DiscoverInput): Promise<Discover
     }
     unresolved.push({
       provider: provider.name,
-      reason: `Provider ${provider.name} detected but no supported contract resolution is implemented.`,
+      reason: `No provider mapping or contract source is known for ${provider.name}; detected from call sites but not auto-monitored. Add .driftlockrc.json or a source URL in the dashboard to track it.`,
       evidence: pEvidence,
     });
-    warnings.push(`${provider.name} detected but not a supported contract-resolution provider.`);
+    warnings.push(`${provider.name} detected but no contract source is known; detection only.`);
   }
 
   // Safety: never select a floating registry source when it conflicts? (already handled above)

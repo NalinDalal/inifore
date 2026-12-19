@@ -1,37 +1,67 @@
 #!/usr/bin/env node
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { initRepo } from './init.ts';
+import type { InitResult } from './init.ts';
+import { inferSource } from './observer/sources.ts';
 import { scan } from './scan.ts';
 import { toConsole, toMarkdown } from './report.ts';
 
-interface CliArgs {
+interface ScanArgs {
   root: string;
   outDir: string | null;
   quiet: boolean;
   skip: string[];
+  baseline: boolean;
+  watchUrls: string[];
 }
 
-function parseArgs(argv: readonly string[]): CliArgs {
-  const positional = argv.filter((arg) => !arg.startsWith('--'));
-  const root = resolve(positional[0] ?? '.');
-  const outIndex = argv.indexOf('--out');
-  const outValue = argv[outIndex + 1];
-  const outArg = outValue && !outValue.startsWith('--') ? outValue : undefined;
-  const skipIndex = argv.indexOf('--skip');
-  const skipValue = skipIndex >= 0 ? argv[skipIndex + 1] : undefined;
+function parseFlags(argv: readonly string[]): ScanArgs {
+  let repoArg: string | null = null;
+  let outArg: string | null = null;
+  const skip: string[] = [];
+  const watchUrls: string[] = [];
+  let quiet = false;
+  let baseline = false;
 
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--quiet') { quiet = true; continue; }
+    if (arg === '--baseline') { baseline = true; continue; }
+    if (arg === '--out' || arg.startsWith('--out=')) {
+      const next = arg === '--out' ? argv[i + 1] : arg.slice('--out='.length);
+      if (arg === '--out' && next !== undefined && !next.startsWith('--')) i += 1;
+      if (next !== undefined && !next.startsWith('--') && next.length > 0) outArg = next;
+      continue;
+    }
+    if (arg === '--skip' || arg.startsWith('--skip=')) {
+      const next = arg === '--skip' ? argv[i + 1] : arg.slice('--skip='.length);
+      if (arg === '--skip' && next !== undefined && !next.startsWith('--')) i += 1;
+      if (next !== undefined) skip.push(...next.split(',').map((name) => name.trim()).filter(Boolean));
+      continue;
+    }
+    if (arg === '--watch' || arg.startsWith('--watch=')) {
+      const next = arg === '--watch' ? argv[i + 1] : arg.slice('--watch='.length);
+      if (arg === '--watch' && next !== undefined && !next.startsWith('--')) i += 1;
+      if (next !== undefined && next.length > 0) watchUrls.push(next);
+      continue;
+    }
+    if (arg.startsWith('--')) continue;
+    if (repoArg === null) repoArg = arg;
+  }
+
+  const root = resolve(repoArg ?? '.');
   return {
     root,
-    outDir: outIndex < 0 ? null : resolve(outArg ?? '.driftlock'),
-    quiet: argv.includes('--quiet'),
-    skip: skipValue && !skipValue.startsWith('--')
-      ? skipValue.split(',').map((name) => name.trim()).filter(Boolean)
-      : [],
+    outDir: outArg === null ? null : resolve(outArg),
+    quiet,
+    skip,
+    baseline,
+    watchUrls,
   };
 }
 
-async function main(argv: readonly string[]): Promise<number> {
-  const args = parseArgs(argv);
+async function runScan(args: ScanArgs): Promise<number> {
   const inventory = await scan(args.root, { skip: args.skip });
 
   if (args.outDir) {
@@ -46,6 +76,71 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (!args.quiet) console.log(toConsole(inventory));
   return 0;
+}
+
+async function runInit(args: ScanArgs): Promise<number> {
+  const outDir = args.outDir ?? join(args.root, '.driftlock');
+  const result = await initRepo({
+    repo: args.root,
+    outDir,
+    skip: args.skip,
+    baseline: args.baseline,
+    watch: args.watchUrls.map(inferSource),
+  });
+  printInit(result, args.quiet);
+  return args.baseline && result.baselineFailed.length > 0 ? 1 : 0;
+}
+
+function printInit(result: InitResult, quiet: boolean): void {
+  if (quiet) return;
+  console.log(toConsole(result.inventory));
+  console.log('');
+  console.log(`contracts: ${result.contracts.contracts.length} across ${result.contracts.filesScanned} files`);
+
+  console.log(`watch sources: ${result.sources.length}`);
+  for (const source of result.sources) {
+    console.log(`  ${source.id.padEnd(24)} ${source.kind.padEnd(9)} ${source.url}`);
+  }
+
+  const selected = result.discovery.selected;
+  if (selected.length > 0) {
+    console.log('selected contracts:');
+    for (const candidate of selected) {
+      const version = candidate.version ? ` v${candidate.version}` : '';
+      console.log(`  ${candidate.provider} ${candidate.kind}${version} [${candidate.resolution}, ${candidate.confidence}, ${candidate.origin}]`);
+    }
+  }
+  if (result.discovery.unresolved.length > 0) {
+    console.log('unresolved providers:');
+    for (const item of result.discovery.unresolved) {
+      console.log(`  ${item.provider}: ${item.reason}`);
+    }
+  }
+  if (result.discovery.warnings.length > 0) {
+    console.log('warnings:');
+    for (const warning of result.discovery.warnings) console.log(`  ${warning}`);
+  }
+
+  console.log('');
+  for (const file of result.files) console.log(`wrote ${file}`);
+  if (result.baselinePath) {
+    console.log(`baseline: ${result.baselineEstablished} source(s) established`);
+    for (const failure of result.baselineFailed) console.log(`  failed ${failure}`);
+  }
+}
+
+async function main(argv: readonly string[]): Promise<number> {
+  const first = argv[0];
+  if (first === 'init' || first === 'install') {
+    try {
+      return await runInit(parseFlags(argv.slice(1)));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      return 1;
+    }
+  }
+  if (first === 'scan') return runScan(parseFlags(argv.slice(1)));
+  return runScan(parseFlags(argv));
 }
 
 process.exitCode = await main(process.argv.slice(2));

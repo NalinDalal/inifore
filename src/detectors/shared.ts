@@ -11,7 +11,7 @@ export interface Target {
 /** Builds one finding, trimming the source line to keep reports small. */
 export function makeFinding(
   pattern: Pattern,
-  file: SourceFile,
+  file: Pick<SourceFile, 'path'>,
   line: number,
   raw: string,
   info: Target,

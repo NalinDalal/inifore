@@ -224,7 +224,7 @@ function renderDiscovery(input: RepoDetailInput): string {
 }
 
 function renderRepoConfig(input: RepoDetailInput): string {
-  const r = input.repo.repo as any;
+  const r = input.repo.repo;
   return `<section class="panel">
     <div class="panel-head"><h2>Repository settings</h2><span class="tiny muted">Per-repo; isolated</span></div>
     <div class="panel-body">

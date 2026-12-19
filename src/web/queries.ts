@@ -129,11 +129,30 @@ export interface DashboardCounts {
   openPullRequests: number;
 }
 
+function discoveredProviderNames(db: Database, repoId: string): string[] {
+  const row = db.prepare('SELECT value FROM repo_kv WHERE repo_id = ? AND key = ?').get(repoId, 'discovery-result');
+  if (!row || typeof row.value !== 'string') return [];
+  let parsed: unknown;
+  try { parsed = JSON.parse(row.value); } catch { return []; }
+  if (typeof parsed !== 'object' || parsed === null) return [];
+  const providers = Reflect.get(parsed, 'providers');
+  if (!Array.isArray(providers)) return [];
+  const out: string[] = [];
+  for (const item of providers) {
+    if (typeof item !== 'object' || item === null) continue;
+    const name = Reflect.get(item, 'name');
+    if (typeof name === 'string' && name.length > 0) out.push(name);
+  }
+  return out;
+}
+
 export function dashboardCounts(db: Database, userId: string): DashboardCounts {
   const repos = listRepos(db, userId);
   let providers = 0;
   for (const repo of repos) {
-    providers += new Set(listRepoSources(db, repo.id).map((source) => source.provider)).size;
+    const names = new Set(listRepoSources(db, repo.id).map((source) => source.provider));
+    for (const name of discoveredProviderNames(db, repo.id)) names.add(name);
+    providers += names.size;
   }
   const driftCounts = db.prepare(`
     SELECT COUNT(*) AS total,
@@ -204,9 +223,11 @@ export function repoSummaries(db: Database, userId: string): RepoSummary[] {
       SELECT COUNT(*) AS total, SUM(CASE WHEN severity = 'breaking' THEN 1 ELSE 0 END) AS breaking
       FROM drift_events WHERE repo_id = ?
     `).get(repo.id);
+    const names = new Set(sources.map((source) => source.provider));
+    for (const name of discoveredProviderNames(db, repo.id)) names.add(name);
     return {
       repo,
-      providers: [...new Set(sources.map((source) => source.provider))],
+      providers: [...names],
       sources: sources.length,
       changes: Number(counts?.total ?? 0),
       breaking: Number(counts?.breaking ?? 0),

@@ -44,20 +44,23 @@ export function toMarkdown(inventory: Inventory): string {
       const patterns = provider.patterns
         .map((pattern) => PATTERN_LABELS[pattern])
         .join(', ');
+      const kind = provider.recognized ? '' : ' (unrecognized)';
       lines.push(
-        `| ${provider.name} | ${provider.findings.length} | ${patterns} | ${provider.changelog ?? 'unknown'} |`,
+        `| ${provider.name}${kind} | ${provider.findings.length} | ${patterns} | ${provider.changelog ?? 'unknown'} |`,
       );
     }
     lines.push('');
     for (const provider of inventory.providers) {
-      lines.push(`### ${provider.name}`);
+      const kind = provider.recognized ? 'Provider' : 'Unrecognized provider (no mapping; add a source to track)';
+      lines.push(`### ${provider.name} — ${kind}`);
       lines.push('');
       lines.push(...findingTable(provider.findings));
       lines.push('');
     }
   }
 
-  const loose = inventory.findings.filter((finding) => !finding.provider);
+  const grouped = new Set(inventory.providers.flatMap((provider) => provider.findings));
+  const loose = inventory.findings.filter((finding) => !finding.provider && !grouped.has(finding));
   lines.push('## Unattributed findings');
   lines.push('');
   lines.push(...findingTable(loose));
@@ -81,7 +84,8 @@ export function toConsole(inventory: Inventory): string {
     out.push('');
     out.push('providers:');
     for (const provider of inventory.providers) {
-      out.push(`  ${provider.name.padEnd(16)} ${provider.findings.length} findings`);
+      const kind = provider.recognized ? '' : ' (unrecognized)';
+      out.push(`  ${`${provider.name}${kind}`.padEnd(16)} ${provider.findings.length} findings`);
     }
   }
 

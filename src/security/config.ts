@@ -38,6 +38,7 @@ export function isEnvAllowed(varName: string): boolean {
     'REFRESH_TOKEN',
     'SESSION',
     'COOKIE',
+    'NODE_TEST_CONTEXT',
   ];
   const upper = varName.toUpperCase();
   return !blockedPrefixes.some((prefix) => upper.startsWith(prefix));

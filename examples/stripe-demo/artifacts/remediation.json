@@ -9,7 +9,7 @@
           {
             "name": "red",
             "passed": true,
-            "detail": "base da28336a6813317621cb95349862cf66460d75fa: tests failed (exit 1) as required"
+            "detail": "base dc873aed74abb4bd65abe3bd80aaedade4f6268c: tests failed (exit 1) as required"
           },
           {
             "name": "green",
@@ -37,8 +37,7 @@
     "preserved": true,
     "missingTitles": [],
     "addedTitles": [
-      "test/invoice.test.mjs: formatAmount handles object shape amount_paid",
-      "test/invoice.test.mjs: firstInvoiceLine renders object shape amount_paid"
+      "test/invoice.test.mjs: firstInvoiceLine reads amount from money object"
     ]
   },
   "proof": {
@@ -46,7 +45,7 @@
       {
         "name": "red",
         "passed": true,
-        "detail": "base da28336a6813317621cb95349862cf66460d75fa: tests failed (exit 1) as required"
+        "detail": "base dc873aed74abb4bd65abe3bd80aaedade4f6268c: tests failed (exit 1) as required"
       },
       {
         "name": "green",

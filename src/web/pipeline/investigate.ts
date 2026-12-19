@@ -59,7 +59,7 @@ export async function investigateDrift(
   report: (progress: number, message: string) => void,
 ): Promise<InvestigateResult> {
   const { db, config } = deps;
-  const agentCmd = deps.agentCmd ?? (repo as any).agent_cmd ?? config.agentCmd;
+  const agentCmd = deps.agentCmd ?? repo.agent_cmd ?? config.agentCmd;
   const event = parseChangeEvent(drift.payload);
   if (!event) throw new Error('stored drift event is malformed');
   const impacts = parseImpacts(drift.impacts);

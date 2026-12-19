@@ -161,3 +161,88 @@ test('GitHub with X-GitHub-Api-Version pinned is marked pinned', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Slack without a machine-readable spec falls back to its changelog', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dl-disc-'));
+  try {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ dependencies: { '@slack/web-api': '^7.0.0' } }));
+    const files: SourceFile[] = [{
+      path: 'src/slack.ts',
+      content: "import { WebClient } from '@slack/web-api';",
+      lines: ["import { WebClient } from '@slack/web-api';"],
+    }];
+    const result = await discoverRepository({ workspace: dir, files, detectedProviderNames: ['Slack'] });
+    const slack = result.selected.find((candidate) => candidate.provider === 'Slack');
+    assert.ok(slack, 'Slack must still have a monitored source');
+    assert.equal(slack.kind, 'changelog');
+    assert.match(slack.url, /api\.slack\.com\/changelog/);
+    assert.equal(slack.resolution, 'floating');
+    assert.equal(result.unresolved.some((item) => item.provider === 'Slack'), false);
+    assert.ok(result.warnings.some((warning) => /Slack has no machine-readable spec/.test(warning)));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('declared non-spec sources count and are marked floating', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dl-disc-'));
+  try {
+    const result = await discoverRepository({
+      workspace: dir,
+      files: [],
+      detectedProviderNames: ['Slack'],
+      declaredSources: [{
+        provider: 'Slack',
+        kind: 'changelog',
+        label: 'team changelog',
+        url: 'https://status.partner-xyz.com/slack/changelog.rss',
+      }],
+    });
+    assert.equal(result.selected.length, 1);
+    assert.equal(result.selected[0].kind, 'changelog');
+    assert.equal(result.selected[0].origin, 'declared');
+    assert.equal(result.selected[0].resolution, 'floating');
+    assert.equal(result.selected[0].confidence, 'high');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('unknown providers are surfaced as unresolved with an actionable reason', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dl-disc-'));
+  try {
+    const result = await discoverRepository({
+      workspace: dir,
+      files: [],
+      detectedProviderNames: ['api.partner-xyz.com'],
+    });
+    assert.ok(result.providers.some((provider) => provider.name === 'api.partner-xyz.com'));
+    const unresolved = result.unresolved.find((item) => item.provider === 'api.partner-xyz.com');
+    assert.ok(unresolved);
+    assert.match(unresolved.reason, /No provider mapping or contract source is known/);
+    assert.match(unresolved.reason, /\.driftlockrc\.json/);
+    assert.equal(result.selected.some((candidate) => candidate.provider === 'api.partner-xyz.com'), false);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('Stripe selection carries changelog announcement context alongside the spec', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dl-disc-'));
+  try {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ dependencies: { stripe: '^14.0.0' } }));
+    const files: SourceFile[] = [{
+      path: 'src/stripe.ts',
+      content: "apiVersion: '2023-10-16'",
+      lines: ["apiVersion: '2023-10-16'"],
+    }];
+    const result = await discoverRepository({ workspace: dir, files, detectedProviderNames: ['Stripe'] });
+    const kinds = result.selected.filter((candidate) => candidate.provider === 'Stripe').map((candidate) => candidate.kind);
+    assert.deepEqual(kinds.sort(), ['changelog', 'spec']);
+    const changelog = result.selected.find((candidate) => candidate.kind === 'changelog');
+    assert.equal(changelog?.resolution, 'floating');
+    assert.equal(changelog?.confidence, 'low');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

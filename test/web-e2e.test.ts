@@ -165,6 +165,25 @@ test('acceptance: detect, investigate, prove, and refuse a local PR', { timeout:
   assert.ok(repoRow);
   const repoId = String(repoRow.id);
 
+  const settingsResponse = await post(harness, auth, `/repos/${repoId}/settings`, {
+    test_cmd: 'node --test test/',
+    agent_cmd: '',
+    agent_provider: 'opencode',
+    agent_model: 'test-model',
+    agent_timeout_ms: '90000',
+    max_rounds: '3',
+    provider_override: '',
+  });
+  assert.equal(settingsResponse.status, 303);
+  const savedSettings = harness.db.prepare('SELECT test_cmd, agent_provider, agent_model, agent_timeout_ms, max_rounds, provider_override FROM repos WHERE id = ?').get(repoId);
+  assert.ok(savedSettings);
+  assert.equal(savedSettings.test_cmd, 'node --test test/');
+  assert.equal(savedSettings.agent_provider, 'opencode');
+  assert.equal(savedSettings.agent_model, 'test-model');
+  assert.equal(savedSettings.agent_timeout_ms, 90000);
+  assert.equal(savedSettings.max_rounds, 3);
+  assert.equal(savedSettings.provider_override, null);
+
   const sourceResponse = await post(harness, auth, `/repos/${repoId}/sources`, {
     url: harness.specUrl,
     provider: 'Stripe',

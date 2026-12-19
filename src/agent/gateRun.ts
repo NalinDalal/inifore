@@ -24,7 +24,7 @@ export interface GateRunOptions {
   impacts: readonly Impact[];
   bodies: Readonly<Record<string, string>>;
   quiet?: boolean;
-  // P0 configuration gate
+  // Explicitly skip the preflight configuration check (tests only).
   skipConfigGate?: boolean;
 }
 
@@ -131,7 +131,7 @@ function redactOutput(text: string): string {
 export function runCommandCapture(
   cwd: string,
   command: string,
-  opts: { timeoutMs?: number; maxOutput?: number } = {},
+  opts: { timeoutMs?: number; maxOutput?: number; extraArgs?: readonly string[] } = {},
 ): Promise<CommandCaptureResult> {
   const parsed = parseAgentCmd(command);
   const env = sanitizeEnv();
@@ -139,7 +139,7 @@ export function runCommandCapture(
   const timeoutMs = opts.timeoutMs ?? 10 * 60 * 1000;
   const started = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(parsed.executable, parsed.args, {
+    const child = spawn(parsed.executable, [...parsed.args, ...(opts.extraArgs ?? [])], {
       cwd,
       shell: false, // P0: no shell injection
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -193,35 +193,21 @@ export function impactedSourceFiles(impacts: readonly Impact[]): string[] {
 /**
  * Runs the red/green/conformance gates. Always restores reverted files.
  */
-async function validateConfiguration(repo: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  // P0: Configuration gate — validate agent and test commands before proceeding.
-  const agentCmd = process.env.DRIFTLOCK_AGENT_CMD;
-  const testCmd = process.env.DRIFTLOCK_TEST_CMD;
-
-  if (!agentCmd) return { ok: false, error: 'DRIFTLOCK_AGENT_CMD not set — cannot invoke OpenCode agent.' };
-  if (!testCmd) return { ok: false, error: 'DRIFTLOCK_TEST_CMD not set — cannot run verification commands.' };
-
-  // Verify agent command can execute from the repository directory.
-  try {
-    await execFile('sh', ['-c', `${agentCmd} --version`], { cwd: repo, timeout: 10_000 });
-  } catch (e) {
-    return { ok: false, error: `DRIFTLOCK_AGENT_CMD cannot execute from ${repo}: ${messageOf(e)}` };
-  }
-
-  // Verify test command can execute from the repository directory.
-  try {
-    await execFile('sh', ['-c', `${testCmd} --version`], { cwd: repo, timeout: 10_000 });
-  } catch (e) {
-    return { ok: false, error: `DRIFTLOCK_TEST_CMD cannot execute from ${repo}: ${messageOf(e)}` };
-  }
-
-  // Verify repository directory exists and is accessible.
+async function validateConfiguration(
+  repo: string,
+  testCommand: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  // The commands come from the caller/repository, not from unrelated process
+  // env vars: a CLI or web run must work without pre-setting global config.
   try {
     await realpath(repo);
   } catch (e) {
     return { ok: false, error: `Repository directory not accessible: ${repo}: ${messageOf(e)}` };
   }
-
+  const parsed = parseAgentCmd(testCommand);
+  if (!parsed.executable) {
+    return { ok: false, error: 'test command is empty; provide --test <cmd> or configure DRIFTLOCK_TEST_CMD' };
+  }
   return { ok: true };
 }
 
@@ -229,8 +215,8 @@ export async function runGates(options: GateRunOptions): Promise<GateRunResult> 
   const { repo, base, test, impacts, bodies, skipConfigGate } = options;
   // P0: Configuration gate — unless explicitly skipped.
   if (!skipConfigGate) {
-    const configResult = await validateConfiguration(repo);
-    if ('ok' in configResult === false) return { ok: false, error: configResult.error };
+    const configResult = await validateConfiguration(repo, test);
+    if (!configResult.ok) return { ok: false, error: configResult.error };
   }
 
   const { repo: resolvedRepo, base: resolvedBase, test: resolvedTest, impacts: resolvedImpacts, bodies: resolvedBodies } = options;

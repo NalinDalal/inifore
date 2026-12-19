@@ -11,7 +11,6 @@ import { ingest } from '../../observer/ingest.ts';
 import type { RegistryLikeSource } from '../../observer/ingest.ts';
 import { parseIngestState, serializeIngestState } from '../../observer/evidence.ts';
 import { httpFetcher } from '../../observer/fetchSource.ts';
-import { registryForProviders } from '../../observer/registry.ts';
 import type { IngestState, NormalizedChangeEvent } from '../../observer/types.ts';
 import type { ContractInventory } from '../../contract/types.ts';
 import { ensureWorkspace } from '../workspaces.ts';
@@ -78,19 +77,26 @@ async function ensureSources(
   }));
 
   const existing = db.prepare('SELECT * FROM repo_sources WHERE repo_id = ?').all(repo.id);
-  if (existing.length > 0) return { count: existing.length, warnings: discovery.warnings };
-
+  const existingProviders = new Set(existing.map((row) => String(row.provider).toLowerCase()));
+  const existingUrls = new Set(existing.map((row) => String(row.url)));
+  // A provider that already has a source row (manual, declared, or from an
+  // earlier sync) owns its feed; discovery only fills providers that have none.
   const insert = db.prepare(`
     INSERT INTO repo_sources (id, repo_id, provider, kind, label, url, origin, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  // Only auto-insert spec sources by default (signal). Keep provenance in origin.
-  const specs = discovery.selected.filter((s) => s.kind === 'spec');
-  for (const source of specs) {
-    const origin = source.origin === 'declared' ? 'custom' : source.origin === 'local' ? 'custom' : 'registry';
-    insert.run(sourceRowId(source.provider, source.kind, source.label, repo.id, source.url), repo.id, source.provider, source.kind, source.label, source.url, origin, nowIso());
+  const now = nowIso();
+  let inserted = 0;
+  for (const source of discovery.selected) {
+    const providerKey = source.provider.toLowerCase();
+    if (existingProviders.has(providerKey)) continue;
+    if (existingUrls.has(source.url)) continue;
+    const origin = source.origin === 'declared' || source.origin === 'local' ? 'custom' : 'registry';
+    insert.run(sourceRowId(source.provider, source.kind, source.label, repo.id, source.url), repo.id, source.provider, source.kind, source.label, source.url, origin, now);
+    existingUrls.add(source.url);
+    inserted += 1;
   }
-  return { count: specs.length, warnings: discovery.warnings };
+  return { count: existing.length + inserted, warnings: discovery.warnings };
 }
 
 function insertEvent(

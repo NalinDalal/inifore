@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Database, DriftRow, InvestigationRow, RemediationRow, RepoRow } from '../db.ts';
@@ -129,8 +130,12 @@ export async function remediateDrift(
   const baselinePath = join(remediationDir, 'baseline.json');
   await writeFile(baselinePath, serializeBaseline(baselineForEvent(event, body)), 'utf8');
 
-  const timeoutMs = (typeof (repo as any).agent_timeout_ms === 'number' && (repo as any).agent_timeout_ms > 0) ? (repo as any).agent_timeout_ms : config.agentTimeoutMs;
-  const maxRounds = (typeof (repo as any).max_rounds === 'number' && (repo as any).max_rounds > 0) ? Math.min(10, Math.floor((repo as any).max_rounds)) : 2;
+  const timeoutMs = repo.agent_timeout_ms !== null && repo.agent_timeout_ms > 0
+    ? repo.agent_timeout_ms
+    : config.agentTimeoutMs;
+  const maxRounds = repo.max_rounds !== null && repo.max_rounds > 0
+    ? Math.min(10, Math.floor(repo.max_rounds))
+    : 2;
   const args: FixArgs = {
     repo: workspace,
     watch: [{ id: event.sourceId, url: event.after.url, kind: event.sourceKind }],
@@ -206,8 +211,8 @@ export async function remediateDrift(
   runMeta.outOfScopeFiles = outOfScope;
   if (outOfScope.length > 0) {
     // keep report but mark not proven; record
-    (result.report as any).proven = false;
-    (result.report as any).unverified = [...(result.report.unverified || []), `Out-of-scope files changed: ${outOfScope.join(', ')}`];
+    result.report.proven = false;
+    result.report.unverified = [...result.report.unverified, `Out-of-scope files changed: ${outOfScope.join(', ')}`];
   }
   runMeta.changedFiles = result.report.changedFiles;
 
@@ -235,17 +240,17 @@ export async function remediateDrift(
   // If proof passes, mark as proven; if fails, mark as not_proven
   const proofGateStatus: RemediationRow['status'] = result.report.proven ? 'proven' : 'not_proven';
   const gates = (result.report.proof?.gates ?? []).map((g:any)=>({name:g.name,passed:g.passed}));
-  ev('proof.completed', 'proof', status, { proven: result.report.proven, gates, changedFiles: changed, outOfScope, patchDigest }, { filePaths: changed });
-  ev('run.finished', 'driftlock', status, { proven: result.report.proven, patchDigest });
+  ev('proof.completed', 'proof', proofGateStatus, { proven: result.report.proven, gates, changedFiles: changed, outOfScope, patchDigest }, { filePaths: changed });
+  ev('run.finished', 'driftlock', proofGateStatus, { proven: result.report.proven, patchDigest });
 
   db.prepare(`
     UPDATE remediations SET status = ?, report = ?, diff = ?, changed_files = ?, run_meta = ?, finished_at = ?
     WHERE id = ?
-  `).run(status, JSON.stringify(result.report), patch, JSON.stringify(changed), JSON.stringify(runMeta), nowIso(), remediationId);
+  `).run(proofGateStatus, JSON.stringify(result.report), patch, JSON.stringify(changed), JSON.stringify(runMeta), nowIso(), remediationId);
 
   return {
     remediationId,
-    status,
+    status: proofGateStatus,
     proven: result.report.proven,
     changedFiles: changed,
     gates: result.report.proof ? result.report.proof.gates.filter((gate) => gate.passed).length : 0,

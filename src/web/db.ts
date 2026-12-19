@@ -47,6 +47,13 @@ export interface RepoRow {
   last_synced_at: string | null;
   last_sync_status: string | null;
   last_sync_error: string | null;
+  test_cmd: string | null;
+  agent_cmd: string | null;
+  agent_provider: string | null;
+  agent_model: string | null;
+  agent_timeout_ms: number | null;
+  max_rounds: number | null;
+  provider_override: string | null;
 }
 
 export interface RepoSourceRow {
@@ -196,6 +203,13 @@ CREATE TABLE IF NOT EXISTS repos (
   last_synced_at TEXT,
   last_sync_status TEXT,
   last_sync_error TEXT,
+  test_cmd TEXT,
+  agent_cmd TEXT,
+  agent_provider TEXT,
+  agent_model TEXT,
+  agent_timeout_ms INTEGER,
+  max_rounds INTEGER,
+  provider_override TEXT,
   UNIQUE(user_id, full_name)
 );
 CREATE INDEX IF NOT EXISTS repos_user ON repos(user_id);
@@ -287,7 +301,9 @@ CREATE TABLE IF NOT EXISTS remediations (
   error TEXT,
   started_at TEXT,
   finished_at TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  agent_cmd TEXT,
+  run_meta TEXT
 );
 
 CREATE TABLE IF NOT EXISTS pull_requests (
@@ -355,6 +371,15 @@ export function openDatabase(path: string): Database {
   ensureColumn(db, 'investigations', 'failure_stage', 'failure_stage TEXT');
   ensureColumn(db, 'remediations', 'failure_category', 'failure_category TEXT');
   ensureColumn(db, 'remediations', 'failure_stage', 'failure_stage TEXT');
+  ensureColumn(db, 'remediations', 'agent_cmd', 'agent_cmd TEXT');
+  ensureColumn(db, 'remediations', 'run_meta', 'run_meta TEXT');
+  ensureColumn(db, 'repos', 'test_cmd', 'test_cmd TEXT');
+  ensureColumn(db, 'repos', 'agent_cmd', 'agent_cmd TEXT');
+  ensureColumn(db, 'repos', 'agent_provider', 'agent_provider TEXT');
+  ensureColumn(db, 'repos', 'agent_model', 'agent_model TEXT');
+  ensureColumn(db, 'repos', 'agent_timeout_ms', 'agent_timeout_ms INTEGER');
+  ensureColumn(db, 'repos', 'max_rounds', 'max_rounds INTEGER');
+  ensureColumn(db, 'repos', 'provider_override', 'provider_override TEXT');
   return db;
 }
 
@@ -447,9 +472,16 @@ export function toRepo(row: Record<string, unknown>): RepoRow {
     monitoring: Number(row.monitoring),
     created_at: String(row.created_at),
     removed_at: row.removed_at === null ? null : String(row.removed_at),
-    last_synced_at: row.last_synced_at === null ? null : String(row.last_synced_at),
-    last_sync_status: row.last_sync_status === null ? null : String(row.last_sync_status),
-    last_sync_error: row.last_sync_error === null ? null : String(row.last_sync_error),
+    last_synced_at: row.last_synced_at === null || row.last_synced_at === undefined ? null : String(row.last_synced_at),
+    last_sync_status: row.last_sync_status === null || row.last_sync_status === undefined ? null : String(row.last_sync_status),
+    last_sync_error: row.last_sync_error === null || row.last_sync_error === undefined ? null : String(row.last_sync_error),
+    test_cmd: row.test_cmd === null || row.test_cmd === undefined ? null : String(row.test_cmd),
+    agent_cmd: row.agent_cmd === null || row.agent_cmd === undefined ? null : String(row.agent_cmd),
+    agent_provider: row.agent_provider === null || row.agent_provider === undefined ? null : String(row.agent_provider),
+    agent_model: row.agent_model === null || row.agent_model === undefined ? null : String(row.agent_model),
+    agent_timeout_ms: row.agent_timeout_ms === null || row.agent_timeout_ms === undefined ? null : Number(row.agent_timeout_ms),
+    max_rounds: row.max_rounds === null || row.max_rounds === undefined ? null : Number(row.max_rounds),
+    provider_override: row.provider_override === null || row.provider_override === undefined ? null : String(row.provider_override),
   };
 }
 

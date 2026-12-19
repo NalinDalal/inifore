@@ -10,25 +10,60 @@ export interface AgentRunResult {
   logPath: string;
 }
 
-export function parseAgentCmd(cmd: string): { executable: string; args: string[] } {
-  const trimmed = cmd.trim();
-  const firstSpaceIdx = trimmed.indexOf(' ');
-  
-  if (firstSpaceIdx === -1) {
-    return { executable: trimmed, args: [] };
+/**
+ * Splits a command line into an executable and argv without invoking a shell.
+ * Supports single/double quotes and backslash escapes so commands such as
+ * `opencode run -m "provider/model"` keep their arguments intact.
+ */
+function tokenizeCommand(cmd: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  let hasToken = false;
+
+  for (const ch of cmd) {
+    if (escaped) {
+      current += ch;
+      escaped = false;
+      hasToken = true;
+      continue;
+    }
+    if (ch === '\\' && quote !== "'") {
+      escaped = true;
+      continue;
+    }
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else current += ch;
+      hasToken = true;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      hasToken = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (hasToken) {
+        tokens.push(current);
+        current = '';
+        hasToken = false;
+      }
+      continue;
+    }
+    current += ch;
+    hasToken = true;
   }
-  
-  const executable = trimmed.substring(0, firstSpaceIdx);
-  const args = trimmed.substring(firstSpaceIdx + 1).trim()
-    .split(/\s+/)
-    .filter((arg) => arg.length > 0);
-  
-  return { executable, args };
+  if (escaped) current += '\\';
+  if (hasToken) tokens.push(current);
+  return tokens;
 }
 
-/** Shell-escaped quote for legacy compatibility (deprecated: use parseAgentCmd + shell: false) */
-function shellQuote(value: string): string {
-  return "'" + value.replace(/'/g, "'\\''") + "'";
+export function parseAgentCmd(cmd: string): { executable: string; args: string[] } {
+  const tokens = tokenizeCommand(cmd.trim());
+  const executable = tokens[0] ?? '';
+  return { executable, args: tokens.slice(1) };
 }
 
 export async function runAgentCommand(
@@ -41,28 +76,29 @@ export async function runAgentCommand(
   await mkdir(dirname(logPath), { recursive: true });
   const started = Date.now();
   const parsed = parseAgentCmd(command);
-  
+
   return new Promise((resolve) => {
-    // P0: use shell: false and sanitized environment
-    const child = spawn(parsed.executable, parsed.args, {
+    // P0: use shell: false and sanitized environment. The prompt is a single
+    // argv element so no shell parsing or glob expansion can alter it.
+    const child = spawn(parsed.executable, [...parsed.args, prompt], {
       cwd,
-      shell: false, // Prevent shell injection
+      shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: sanitizeEnv(),
     });
-    
+
     let out = '';
     let err = '';
     let timedOut = false;
-    
+
     child.stdout.on('data', (chunk: Buffer) => {
       out += chunk.toString('utf8');
     });
-    
+
     child.stderr.on('data', (chunk: Buffer) => {
       err += chunk.toString('utf8');
     });
-    
+
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
@@ -71,17 +107,17 @@ export async function runAgentCommand(
         exit: null,
         timedOut: true,
         durationMs: Date.now() - started,
-        logPath: '',
+        logPath,
       });
     }, timeoutMs);
-    
+
     child.on('error', async (error) => {
       clearTimeout(timer);
       out += `\n[inifore] agent spawn error: ${String(error)}\n`;
       await writeFile(logPath, out + err, 'utf8').catch(() => {});
       resolve({ exit: null, timedOut, durationMs: Date.now() - started, logPath });
     });
-    
+
     child.on('close', async (code, signal) => {
       clearTimeout(timer);
       if (signal && code === null) out += `\n[inifore] agent exited via signal ${signal}\n`;
