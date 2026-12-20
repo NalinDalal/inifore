@@ -34,7 +34,7 @@ export interface RemediateResult {
  * existing remediation harness re-derives the same impact instead of trusting
  * a stored claim.
  */
-function baselineForEvent(
+export function baselineForEvent(
   event: NonNullable<ReturnType<typeof parseChangeEvent>>,
   body: string,
 ): Baseline {

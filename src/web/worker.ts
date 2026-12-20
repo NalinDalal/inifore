@@ -4,6 +4,7 @@ import { repoById, toDrift, toPullRequest, toRemediation, userSettings } from '.
 import { syncRepository } from './pipeline/sync.ts';
 import { investigateDrift } from './pipeline/investigate.ts';
 import { remediateDrift } from './pipeline/remediate.ts';
+import { dispatchRunnerForDrift } from './pipeline/runnerDispatch.ts';
 import { createPullRequestForDrift, refreshPullRequestState } from './pipeline/pullRequest.ts';
 import type { JobHandler } from './jobs.ts';
 
@@ -104,6 +105,26 @@ export function createHandlers(deps: WorkerDeps): Partial<Record<JobRow['type'],
     }
   };
 
+  const dispatchRunnerHandler: JobHandler = async ({ job, report }) => {
+    const drift = driftById(db, payloadString(job, 'driftId'), job.user_id);
+    if (!drift) throw new Error('change not found for this account');
+    const repo = repoById(db, drift.repo_id);
+    if (!repo) throw new Error('repository was disconnected');
+    try {
+      const result = await dispatchRunnerForDrift(
+        { db, config, agentCmd: agentFor(db, job.user_id, config) },
+        drift,
+        repo,
+        job,
+        report,
+      );
+      return { ...result };
+    } catch (error) {
+      markRemediationFailed(db, drift.id, error);
+      throw error;
+    }
+  };
+
   const createPrHandler: JobHandler = async ({ job, report }) => {
     const drift = driftById(db, payloadString(job, 'driftId'), job.user_id);
     if (!drift) throw new Error('change not found for this account');
@@ -131,6 +152,7 @@ export function createHandlers(deps: WorkerDeps): Partial<Record<JobRow['type'],
     sync_repo: syncHandler,
     investigate: investigateHandler,
     remediate: remediateHandler,
+    dispatch_runner: dispatchRunnerHandler,
     create_pr: createPrHandler,
     refresh_pr: refreshPrHandler,
   };
@@ -148,7 +170,7 @@ function markRemediationFailed(db: Database, driftId: string, error: unknown): v
   const message = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
   db.prepare(`
     UPDATE remediations SET status = 'failed', error = ?, finished_at = ?
-    WHERE drift_id = ? AND status = 'running'
+    WHERE drift_id = ? AND status IN ('running', 'verifying')
   `).run(message, new Date().toISOString(), driftId);
 }
 
@@ -168,7 +190,7 @@ export function reconcileStaleRuns(db: Database): { investigations: number; reme
   const remediations = db.prepare(`
     UPDATE remediations SET status = 'failed', error = 'interrupted; re-run the remediation', finished_at = ?
     WHERE status = 'running' AND NOT EXISTS (
-      SELECT 1 FROM jobs j WHERE j.type = 'remediate' AND j.status IN ('queued','running')
+      SELECT 1 FROM jobs j WHERE j.type IN ('remediate', 'dispatch_runner') AND j.status IN ('queued','running')
         AND json_extract(j.payload, '$.driftId') = remediations.drift_id
     )
   `).run(new Date().toISOString());

@@ -139,7 +139,7 @@ export interface PullRequestRow {
 export interface JobRow {
   id: string;
   user_id: string;
-  type: 'sync_repo' | 'investigate' | 'remediate' | 'create_pr' | 'refresh_pr';
+  type: 'sync_repo' | 'investigate' | 'remediate' | 'dispatch_runner' | 'create_pr' | 'refresh_pr';
   status: 'queued' | 'running' | 'succeeded' | 'discovering' | 'failed' | 'cancelled';
   progress: number;
   message: string;
@@ -552,7 +552,7 @@ export function toRemediation(row: Record<string, unknown>): RemediationRow {
     investigation_id: String(row.investigation_id),
     repo_id: String(row.repo_id),
     user_id: String(row.user_id),
-    status: status === 'running' || status === 'proven' || status === 'not_proven' || status === 'failed' ? status : 'queued',
+    status: status === 'running' || status === 'proven' || status === 'not_proven' || status === 'failed' || status === 'verifying' ? status : 'queued',
     report: row.report === null ? null : String(row.report),
     diff: row.diff === null ? null : String(row.diff),
     changed_files: String(row.changed_files),
@@ -588,7 +588,7 @@ export function toJob(row: Record<string, unknown>): JobRow {
   return {
     id: String(row.id),
     user_id: String(row.user_id),
-    type: type === 'sync_repo' || type === 'investigate' || type === 'remediate' || type === 'create_pr' || type === 'refresh_pr' ? type : 'sync_repo',
+    type: type === 'sync_repo' || type === 'investigate' || type === 'remediate' || type === 'dispatch_runner' || type === 'create_pr' || type === 'refresh_pr' ? type : 'sync_repo',
     status: status === 'running' || status === 'succeeded' || status === 'failed' || status === 'cancelled' ? status : 'queued',
     progress: Number(row.progress),
     message: String(row.message),

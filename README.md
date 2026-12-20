@@ -64,6 +64,37 @@ npm run web        # node src/web/server.ts
 
 For a local evaluation, set `DRIFTLOCK_ALLOW_LOCAL_AUTH=1` and `DRIFTLOCK_ALLOW_LOCAL_REPOS=1`. Real installs and pull requests need the GitHub App variables listed in [WEB.md](WEB.md), which also documents the exact App permissions, the durable job model, and what is verified versus not yet verified against live GitHub.
 
+### Ephemeral runner mode
+
+The server owns provider polling, evidence, contracts, triage, jobs, and UI. Remediation can instead be dispatched to a disposable runner (GitHub Actions, Blacksmith, or a hosted runner pool) so customer code and agent execution never run on the control-plane server:
+
+```text
+provider change -> server detects + triages -> dispatch_runner job
+  -> runner: pinned checkout -> runFix (agent + red/green/conformance) -> branch + patch
+  -> signed callback -> server updates remediation to proven / not_proven / failed
+```
+
+Configure dispatch on the server:
+
+```bash
+DRIFTLOCK_RUNNER_URL=https://runner-pool.example.com/jobs   # direct HTTP runner endpoint
+# or dispatch via GitHub repository_dispatch (needs GitHub App credentials):
+DRIFTLOCK_RUNNER_GITHUB_REPO=owner/repo
+```
+
+Copy [examples/runner/driftlock-runner.yml](examples/runner/driftlock-runner.yml) to `.github/workflows/driftlock-runner.yml` in the repository (or a central runner repo). Each job carries a pinned commit, the pre-change baseline and contracts, a short-lived per-job token, and a callback URL:
+
+- `GET /api/runner/jobs/:id` returns the full job only for the matching per-job token.
+- `POST /api/runner/callback` verifies the HMAC-SHA256 signature over the raw body using a token derived from `DRIFTLOCK_SECRET`; the master secret never leaves the server.
+- The runner CLI executes or fetches a job:
+
+```bash
+node src/runner.ts run-job --job job.json --workdir . --result-out result.json
+node src/runner.ts run-job --job-url "$DRIFTLOCK_JOB_URL" --job-token "$DRIFTLOCK_JOB_TOKEN" --workdir .
+```
+
+The result envelope includes the proof report, changed files, patch, branch, and optional draft PR URL. A callback that claims success without `report.proven` is downgraded to `not_proven`, never trusted.
+
 ## Core commands
 
 ```bash
@@ -96,7 +127,7 @@ node src/agentic.ts --events .driftlock/observer/change-events.json --repos .dri
 
 ## Status
 
-Working E2E demo (scripted and real-agent), one-command `init` install, and 144 passing tests. Real-repo and live-GitHub-PR production validation still outstanding; see [LIMITATIONS.md](LIMITATIONS.md).
+Working E2E demo (scripted and real-agent), one-command `init` install, ephemeral runner protocol with signed callbacks (simulated locally), and 147 passing tests. Real-repo, live-GitHub-PR, and live runner-workflow production validation still outstanding; see [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Docs
 

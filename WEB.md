@@ -13,12 +13,14 @@ src/web/
   github.ts        App JWT, webhook verification, OAuth, installs, draft PRs
   jobs.ts          durable queue: dedupe, retry policy, heartbeats, recovery
   workspaces.ts    local/GitHub workspaces, path guard, git, patch capture
-  worker.ts        job handlers for sync, investigate, remediate, PR, refresh
-  pipeline/        sync, investigate, remediate, pullRequest
+  worker.ts        job handlers for sync, investigate, remediate, dispatch_runner, PR, refresh
+  pipeline/        sync, investigate, remediate, runnerDispatch, runnerCallback, pullRequest
   queries.ts       read models for the screens
   views/           server-rendered HTML (no client framework, no build step)
   assets/          app.css, app.js, favicon
 ```
+
+The runner contract lives in `src/runner.ts` and `src/runner/`: protocol types and HMAC token derivation (`protocol.ts`), job execution (`runJob.ts`), and server-side dispatch/callback HTTP (`dispatch.ts`).
 
 ## Run it locally
 
@@ -91,6 +93,18 @@ DRIFTLOCK_AGENT_CMD="opencode run"
 
 `POST /changes/:id/pull-request` refuses unless all of the following hold: the remediation is `proven`, the repository is GitHub-connected with a live installation, and the App is configured. It then creates a **draft** pull request from a branch named `driftlock/<provider>-<short-id>`, with the gates and caveats in the body. It never merges, force-pushes, or deploys. Webhook events update the stored PR state.
 
+## Ephemeral runner mode
+
+Set `DRIFTLOCK_RUNNER_URL` (direct HTTP runner endpoint) or `DRIFTLOCK_RUNNER_GITHUB_REPO=owner/repo` (GitHub `repository_dispatch`) to move remediation execution off the server. `POST /changes/:id/remediate` then queues a `dispatch_runner` job instead of a server-side `remediate` job. The server pins the current HEAD, packages the pre-change baseline and call-site contracts into a signed `RunnerJob`, marks the remediation `verifying`, and sends the job.
+
+- **Outbound**: `POST <DRIFTLOCK_RUNNER_URL>` with the full job, or GitHub `repository_dispatch` (`event_type: driftlock-run`) with a small envelope (`jobId`, `jobToken`, `jobUrl`, `callbackUrl`).
+- **Job fetch**: `GET /api/runner/jobs/:id` requires `Authorization: Bearer <jobToken>` and returns the stored job before it expires (2 hour TTL).
+- **Runner**: `node src/runner.ts run-job --job-url ... --job-token ... --workdir .` checks out the pinned commit, writes the baseline/contracts into `.driftlock`, runs `runFix`, parcels a branch + patch, optionally opens a draft PR when `DRIFTLOCK_PR_TOKEN` is present, then posts the result to `callbackUrl` signed with the per-job token.
+- **Inbound**: `POST /api/runner/callback` verifies the signature with a token derived as `HMAC(DRIFTLOCK_SECRET, "runner-job:" + jobId)`. A valid result that claims success without `report.proven` is downgraded to `not_proven`. Unknown jobs are 404, forged signatures 401, expired jobs 409.
+- **Template**: copy `examples/runner/driftlock-runner.yml` into the runner repo; switch `runs-on` for Blacksmith.
+
+In runner mode `DRIFTLOCK_AGENT_CMD` is still configured on the server: it is the agent command string placed in the job for the runner to execute, not a command the server runs.
+
 ## Operations
 
 - **Durable jobs**: every action is a row in `jobs`. Progress, attempt count, error, and result survive refresh and restart. Sync and PR-state refresh retry up to three times; investigation, remediation, and PR creation are one-shot because repeating them can duplicate side effects. Startup recovery requeues safe work and marks interrupted one-shot work failed for manual review.
@@ -101,9 +115,10 @@ DRIFTLOCK_AGENT_CMD="opencode run"
 
 ## Verification status
 
-Covered by automated tests (`npm test`, 112 tests):
+Covered by automated tests (`npm test`, 147 tests):
 
 - the full acceptance path over HTTP with a real git checkout and a locally served spec: connect → baseline → real spec swap → breaking change with a matched `file:line` → investigate → three passing gates → refusal to open a local PR;
+- the runner simulation: server dispatch (`dispatch_runner`) → local HTTP runner endpoint → engine execution with the scripted agent → signed callback → `proven` remediation; plus token/payload validation, job fetch auth, forged-signature refusal, and downgrade of an unproven success claim;
 - session gating, CSRF, cross-origin rejection, account isolation, artifact allowlist, security headers, webhook rejection without a signature;
 - token encryption and tamper rejection, App JWT structure, webhook HMAC, path traversal;
 - job dedupe, retry only for safe operations, heartbeat recovery.
@@ -115,4 +130,4 @@ Not yet verified against live GitHub (no App credentials in this environment): O
 - One server process owns the job worker. Running multiple instances against one SQLite file is not supported yet.
 - SQLite is the only store; there is no horizontal scaling story.
 - The agent is an external command. DriftLock never calls an LLM itself, so a deployment without `DRIFTLOCK_AGENT_CMD` can detect changes but cannot investigate or fix them.
-- Repository code is read by the server-side engine and by the agent command. Connect only repositories you are willing to run through that pipeline.
+- Without runner mode, repository code is read by the server-side engine and by the agent command. With `DRIFTLOCK_RUNNER_URL` or `DRIFTLOCK_RUNNER_GITHUB_REPO` set, remediation executes on the ephemeral runner instead; the server still clones GitHub workspaces for sync/discovery and contract capture. Connect only repositories you are willing to have synced on the server.

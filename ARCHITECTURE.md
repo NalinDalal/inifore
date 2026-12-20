@@ -51,6 +51,8 @@ Agents never grade their own work. A structurally valid but wrong decision is st
 - `src/contract/` - call-site contract capture and drift-to-contract matching.
 - `src/agentic.ts` - agentic control plane (ingest -> triage -> investigate -> affected-only remediate).
 - `src/fix.ts`, `src/prove.ts`, `src/pr.ts` - existing remediation/proof/delivery harness (unchanged boundary).
+- `src/runner.ts`, `src/runner/` - runner protocol: signed job contract, execution (`runJob`), dispatch and signed callback (`protocol.ts`, `dispatch.ts`).
+- `src/web/` - control-plane server: provider sync, evidence, triage jobs, UI, GitHub App; can dispatch remediation to ephemeral runners (`dispatch_runner`) that report back through signed callbacks.
 
 ## Safety rules
 

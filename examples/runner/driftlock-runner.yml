@@ -1,0 +1,76 @@
+# DriftLock ephemeral runner workflow.
+#
+# Copy this file into `.github/workflows/driftlock-runner.yml` in the
+# repository the control-plane server dispatches jobs to. DriftLock triggers
+# it with a `repository_dispatch` event (type: driftlock-run). The workflow
+# checks out the pinned revision, runs the engine on a disposable runner, and
+# the runner posts a signed result back to the server.
+#
+# Works on GitHub-hosted runners and Blacksmith. For Blacksmith, replace
+# `runs-on` with your pool label (for example `blacksmith-2vcpu-ubuntu-2404`).
+name: DriftLock runner
+
+on:
+  repository_dispatch:
+    types: [driftlock-run]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: driftlock-${{ github.event.client_payload.jobId }}
+  cancel-in-progress: false
+
+jobs:
+  remediate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the target repository
+        uses: actions/checkout@v4
+        with:
+          # The server pins a commit; fetch history so it can be checked out.
+          fetch-depth: 0
+          # Allows the runner to push a branch and open a draft PR when the
+          # job asks for it. Remove if the server should open the PR instead.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check out the DriftLock engine
+        uses: actions/checkout@v4
+        with:
+          repository: NalinDalal/inifore
+          ref: driftlock/mvp-complete
+          path: .driftlock-runner
+
+      - name: Keep the engine out of the target repository's git status
+        run: echo ".driftlock-runner/" >> "$GITHUB_WORKSPACE/.git/info/exclude"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # If the target repository needs dependencies before tests run, add an
+      # install step here (for example `npm ci`). DriftLock itself has zero
+      # runtime dependencies and needs no install step.
+
+      - name: Run DriftLock job
+        env:
+          DRIFTLOCK_JOB_URL: ${{ github.event.client_payload.jobUrl }}
+          DRIFTLOCK_JOB_TOKEN: ${{ github.event.client_payload.jobToken }}
+          DRIFTLOCK_PR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node .driftlock-runner/src/runner.ts run-job \
+            --job-url "$DRIFTLOCK_JOB_URL" \
+            --job-token "$DRIFTLOCK_JOB_TOKEN" \
+            --workdir "$GITHUB_WORKSPACE" \
+            --result-out "$RUNNER_TEMP/driftlock-result.json"
+
+      - name: Upload the runner result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: driftlock-result
+          path: ${{ runner.temp }}/driftlock-result.json
+          if-no-files-found: ignore

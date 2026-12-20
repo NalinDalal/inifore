@@ -16,6 +16,7 @@
     "prove": "node src/prove.ts",
     "fix": "node src/fix.ts",
     "pr": "node src/pr.ts",
+    "runner": "node src/runner.ts",
     "test": "node --test test/",
     "web": "node src/web/server.ts"
   },

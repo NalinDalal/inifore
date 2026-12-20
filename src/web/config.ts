@@ -28,6 +28,10 @@ export interface WebConfig {
   testCmd: string;
   agentTimeoutMs: number;
   jobTimeoutMs: number;
+  /** HTTP endpoint that accepts signed runner jobs (self-hosted/pool runner). */
+  runnerUrl: string | null;
+  /** `owner/repo` whose workflow handles jobs via repository_dispatch (GitHub/Blacksmith). */
+  runnerGithubRepo: string | null;
   github: GithubConfig;
   production: boolean;
 }
@@ -75,6 +79,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     testCmd: envString(env, 'DRIFTLOCK_TEST_CMD') ?? 'npm test',
     agentTimeoutMs: envInt(env, 'DRIFTLOCK_AGENT_TIMEOUT_MS', 10 * 60 * 1000),
     jobTimeoutMs: envInt(env, 'DRIFTLOCK_JOB_TIMEOUT_MS', 20 * 60 * 1000),
+    runnerUrl: envString(env, 'DRIFTLOCK_RUNNER_URL'),
+    runnerGithubRepo: envString(env, 'DRIFTLOCK_RUNNER_GITHUB_REPO'),
     github: {
       appId: envString(env, 'GITHUB_APP_ID'),
       appSlug: envString(env, 'GITHUB_APP_SLUG'),
@@ -85,6 +91,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     production,
   };
+}
+
+/** True when remediation should be dispatched to an ephemeral runner. */
+export function runnerModeEnabled(config: WebConfig): boolean {
+  return config.runnerUrl !== null || config.runnerGithubRepo !== null;
 }
 
 export function githubAppReady(config: WebConfig): boolean {

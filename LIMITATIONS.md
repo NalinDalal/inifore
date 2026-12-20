@@ -17,6 +17,8 @@
 - **Provider discovery auto-tracks only providers with built-in selection rules** (currently Stripe, GitHub, and Slack; Slack falls back to its changelog). Other detected providers are listed in inventory/discovery as unresolved unless a source is declared in `.driftlockrc.json`.
 - **Unrecognized third-party APIs are surfaced, not auto-monitored.** Unknown external hosts and API-ish SDK packages appear as `(unrecognized)` providers in the inventory and as unresolved in discovery; they need a declared source before drift can be tracked.
 - **Live GitHub App install/OAuth/draft-PR creation** in the web app is implemented but not verified against real GitHub credentials here.
+- **Ephemeral runner path is proven by local simulation, not a live workflow run.** `test/runner.test.ts` drives server → signed dispatch → runner execution with the scripted agent → signed callback → `proven` remediation. Dispatching via GitHub `repository_dispatch` (`DRIFTLOCK_RUNNER_GITHUB_REPO`) and running `examples/runner/driftlock-runner.yml` on GitHub-hosted/Blacksmith runners has not been exercised against real GitHub credentials or a real runner.
+- **Runner isolation is the CI runner's.** GitHub-hosted/Blacksmith runners are disposable and isolated from the control-plane server, but they are still shared CI infrastructure with the repository's own workflow permissions; treat the workflow job as untrusted execution.
 
 ## Safety caveats
 
