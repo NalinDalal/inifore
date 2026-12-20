@@ -50,7 +50,16 @@ export function snapshotFor(
   source: WatchSource,
 ): SourceSnapshot | null {
   const found = baseline.sources[source.id];
-  return found && found.hash ? found : null;
+  if (found && found.hash) return found;
+  // `init` keys snapshots by provider:kind while `observe --watch=<url>`
+  // derives the source id from the URL. Match on URL+kind so both paths
+  // share one baseline instead of silently re-establishing.
+  for (const snapshot of Object.values(baseline.sources)) {
+    if (snapshot && snapshot.hash && snapshot.url === source.url && snapshot.kind === source.kind) {
+      return snapshot;
+    }
+  }
+  return null;
 }
 
 /** Response bodies keyed by source id, for shape lookups after a diff. */

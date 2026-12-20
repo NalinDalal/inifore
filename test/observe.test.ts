@@ -33,6 +33,28 @@ test('baseline: round trips through JSON', () => {
   assert.equal(snapshotFor(parsed, SOURCE)?.hash, hashContent('{"a":1}'));
 });
 
+test('baseline: snapshotFor matches a provider-keyed snapshot by URL and kind', () => {
+  const baseline = storeSource(emptyBaseline(), SOURCE.id, snapshot('{"a":1}'));
+  const urlKeyed: WatchSource = { id: SOURCE.url, url: SOURCE.url, kind: SOURCE.kind };
+  assert.equal(snapshotFor(baseline, urlKeyed)?.hash, hashContent('{"a":1}'));
+  assert.equal(snapshotFor(baseline, { ...urlKeyed, kind: 'changelog' }), null);
+});
+
+test('observe: URL-keyed source reuses an init provider-keyed baseline', async () => {
+  const body = '{"paths":{}}';
+  const baseline = storeSource(emptyBaseline(), SOURCE.id, snapshot(body));
+  const urlKeyed: WatchSource = { id: SOURCE.url, url: SOURCE.url, kind: SOURCE.kind };
+  const nextBody = JSON.stringify({
+    paths: { '/v1/new': { get: { responses: { '200': { description: 'ok' } } } } },
+  });
+  const fetcher: Fetcher = async () => ({ status: 200, body: nextBody, etag: null });
+
+  const result = await observe([urlKeyed], baseline, fetcher);
+  assert.deepEqual(result.established, []);
+  assert.deepEqual(result.changed, [urlKeyed.id]);
+  assert.ok(result.events.length > 0);
+});
+
 test('baseline: corrupt input falls back to empty', () => {
   assert.deepEqual(parseBaseline('not json'), emptyBaseline());
   assert.deepEqual(parseBaseline(null), emptyBaseline());
