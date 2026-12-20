@@ -96,7 +96,7 @@ node src/agentic.ts --events .driftlock/observer/change-events.json --repos .dri
 
 ## Status
 
-Working E2E demo (scripted and real-agent), one-command `init` install, and 142 passing tests. Real-repo and live-GitHub-PR production validation still outstanding; see [LIMITATIONS.md](LIMITATIONS.md).
+Working E2E demo (scripted and real-agent), one-command `init` install, and 144 passing tests. Real-repo and live-GitHub-PR production validation still outstanding; see [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Docs
 
