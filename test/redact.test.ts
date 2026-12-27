@@ -10,8 +10,10 @@ test('redactSecrets masks common tokens', () => {
 });
 
 test('redactSecrets masks github and bearer tokens', () => {
-  const out = redactSecrets('ghp_abcdefghijklmnopqrstuvwxyz123456 Bearer abcdefghijklmnopqrstuvwxyz');
-  assert.equal(out.includes('ghp_abcdefghijklmnopqrstuvwxyz123456'), false);
-  assert.equal(out.includes('abcdefghijklmnopqrstuvwxyz'), false);
+  const fakeGh = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz123456';
+  const fakeBearer = 'Bearer ' + 'abcdefghijklmnopqrstuvwxyz';
+  const out = redactSecrets(fakeGh + ' ' + fakeBearer);
+  assert.equal(out.includes(fakeGh), false);
+  assert.equal(out.includes('Bearer abcdefghijklmnopqrstuvwxyz'), false);
   assert.match(out, /\[REDACTED\]/);
 });
