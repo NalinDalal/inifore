@@ -1,5 +1,8 @@
 {
   "proven": true,
+  "attested": false,
+  "needsHumanReview": false,
+  "stopReason": "proven",
   "rounds": [
     {
       "round": 1,
@@ -9,7 +12,7 @@
           {
             "name": "red",
             "passed": true,
-            "detail": "base dc873aed74abb4bd65abe3bd80aaedade4f6268c: tests failed (exit 1) as required"
+            "detail": "base 0aa5428b659eeda742b73b80c9a93c7d72d42134: tests failed (exit 1) as required"
           },
           {
             "name": "green",
@@ -37,7 +40,8 @@
     "preserved": true,
     "missingTitles": [],
     "addedTitles": [
-      "test/invoice.test.mjs: firstInvoiceLine reads amount from money object"
+      "test/invoice.test.mjs: formatAmount handles object shape amount_paid",
+      "test/invoice.test.mjs: firstInvoiceLine renders object shape amount_paid"
     ]
   },
   "proof": {
@@ -45,7 +49,7 @@
       {
         "name": "red",
         "passed": true,
-        "detail": "base dc873aed74abb4bd65abe3bd80aaedade4f6268c: tests failed (exit 1) as required"
+        "detail": "base 0aa5428b659eeda742b73b80c9a93c7d72d42134: tests failed (exit 1) as required"
       },
       {
         "name": "green",
@@ -64,5 +68,7 @@
     "No live API integration was executed; verification used the spec diff, captured contracts, and the local test suite only.",
     "No type checker was configured/run; structural type safety is not independently verified.",
     "The red gate proves the suite discriminates between base and fix, but does not identify which specific tests failed on the base revision."
-  ]
+  ],
+  "agentProof": null,
+  "proofMode": "deterministic"
 }

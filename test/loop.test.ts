@@ -255,6 +255,90 @@ test('firstAssetLine renders an asset priced by the current API shape', async ()
   assert.match(src, /cost\.amount/);
 });
 
+
+
+test('fix loop: allows agent-localized remediation when no deterministic impacts exist', async () => {
+  const repo = await mkdtemp(join(tmpdir(), 'inifore-fix-noimpact-'));
+  await git(repo, ['init']);
+  await git(repo, ['config', 'user.email', 'test@example.com']);
+  await git(repo, ['config', 'user.name', 'Test']);
+  await mkdir(join(repo, 'src'), { recursive: true });
+  await mkdir(join(repo, 'test'), { recursive: true });
+  await mkdir(join(repo, '.driftlock'), { recursive: true });
+
+  await writeFile(join(repo, 'package.json'), JSON.stringify({
+    name: 'demo', private: true, type: 'module', scripts: { test: 'node --test test/' },
+  }, null, 2));
+
+  await writeFile(join(repo, 'src/report.mjs'), `export function formatCost(cost) {
+  if (typeof cost !== 'number') return String(cost);
+  return \`$\${cost.toFixed(2)}\`;
+}
+`);
+  await writeFile(join(repo, 'test/report.test.mjs'), `import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { formatCost } from '../src/report.mjs';
+test('formatCost prints a numeric purchase cost', () => {
+  assert.equal(formatCost(999.99), '$999.99');
+});
+`);
+  await git(repo, ['add', '.']);
+  await git(repo, ['commit', '-m', 'base']);
+
+  const agentPath = join(repo, 'agent.mjs');
+  await writeFile(agentPath, [
+    "import { readFileSync, writeFileSync } from 'node:fs';",
+    "writeFileSync('src/report.mjs', `export function formatCost(cost) {",
+    "  const amount = cost !== null && typeof cost === 'object' ? cost.amount : cost;",
+    "  if (typeof amount !== 'number') return String(cost);",
+    "  return \\`$\\${amount.toFixed(2)}\\`;",
+    "}",
+    "`);",
+    "const t = readFileSync('test/report.test.mjs', 'utf8');",
+    "if (!t.includes('object shape')) {",
+    "  writeFileSync('test/report.test.mjs', t + \"\\ntest('formatCost prints object shape', () => { assert.equal(formatCost({amount:999.99,currency:'USD'}), '$999.99'); });\\n\");",
+    "}",
+    ""
+  ].join('\n'));
+
+  const sourceId = 'Stripe:spec';
+  const sourceUrl = 'http://spec.local/spec.json';
+  const specBody = JSON.stringify({ openapi: '3.0.0', paths: {} });
+  await writeFile(join(repo, '.driftlock/baseline.json'), JSON.stringify({
+    version: 1, updatedAt: '2026-01-01T00:00:00.000Z',
+    sources: { [sourceId]: { url: sourceUrl, kind: 'spec', etag: null, hash: 'h', body: specBody, fetchedAt: '2026-01-01T00:00:00.000Z' } },
+  }, null, 2));
+  await writeFile(join(repo, '.driftlock/contracts.json'), JSON.stringify({ repo, capturedAt: '2026-01-01T00:00:00.000Z', filesScanned: 1, contracts: [], counts: {} }, null, 2));
+  await writeFile(join(repo, '.driftlock/watch.json'), JSON.stringify([{ id: sourceId, url: sourceUrl, kind: 'spec' }], null, 2));
+
+  const args: FixArgs = {
+    repo,
+    watch: [],
+    baselinePath: join(repo, '.driftlock', 'baseline.json'),
+    contractsPath: join(repo, '.driftlock', 'contracts.json'),
+    outDir: join(repo, '.driftlock'),
+    update: false,
+    quiet: true,
+    agent: `node ${agentPath}`,
+    base: 'HEAD',
+    test: 'node --test test/',
+    maxRounds: 2,
+    allowDirty: true,
+    prepareOnly: false,
+    investigation: {
+      classification: 'affected',
+      confidence: 'high',
+      summary: 'formatCost reads amount_paid as number but provider now returns object',
+      impactedFiles: ['src/report.mjs'],
+      citations: ['src/report.mjs:1'],
+    },
+  };
+
+  const result = await runFix(args, async () => ({ status: 200, body: specBody, etag: null }));
+  assert.equal(result.code, 0);
+  assert.ok(result.report);
+  assert.equal(result.report.proven, true);
+});
 test('fix loop: agent that deletes existing test is not proven', async () => {
   const { repo, fetcher } = await makeDemoRepo();
 

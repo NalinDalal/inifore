@@ -32,14 +32,12 @@ async function main(argv: readonly string[]): Promise<number> {
     return drift.code;
   }
   const { impacts, bodies, unreachable } = drift.context;
-  if (impacts.length === 0) {
-    if (unreachable.length > 0) {
-      console.error(`cannot prove, source(s) unreachable: ${unreachable.join(', ')}`);
-      return 2;
-    }
-    console.error('no impacts to prove: the baseline may already include the new spec,');
-    console.error('or contracts are missing — observe against the pre-change baseline first');
+  if (impacts.length === 0 && unreachable.length > 0) {
+    console.error(`cannot prove, source(s) unreachable: ${unreachable.join(', ')}`);
     return 2;
+  }
+  if (impacts.length === 0 && !args.quiet) {
+    console.error('note: no deterministic impacts matched; proof will use changed source files and skip spec conformance');
   }
 
   const run = await runGates({

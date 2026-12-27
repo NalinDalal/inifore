@@ -1,0 +1,9 @@
+{
+  "name": "go",
+  "expected": [
+    { "provider": "Stripe", "type": "sdk", "targetIncludes": "stripe", "confidence": "definite" },
+    { "provider": "GitHub", "type": "direct-http", "targetIncludes": "api.github.com", "confidence": "definite" },
+    { "provider": "Stripe", "type": "env-var", "targetIncludes": "STRIPE_SECRET_KEY", "confidence": "probable" }
+  ],
+  "forbidden": []
+}

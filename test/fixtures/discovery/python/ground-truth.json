@@ -1,0 +1,11 @@
+{
+  "name": "python",
+  "expected": [
+    { "provider": "Stripe", "type": "sdk", "targetIncludes": "stripe", "confidence": "definite" },
+    { "provider": "OpenAI", "type": "direct-http", "targetIncludes": "api.openai.com", "confidence": "definite" },
+    { "provider": "Stripe", "type": "env-var", "targetIncludes": "STRIPE_API_KEY", "confidence": "probable" }
+  ],
+  "forbidden": [
+    { "provider": "requests" }
+  ]
+}

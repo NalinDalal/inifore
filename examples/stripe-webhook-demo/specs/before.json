@@ -1,0 +1,73 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Local encoding of Stripe account.updated webhook payload behavior",
+    "version": "previous",
+    "x-source-url": "https://docs.stripe.com/changelog/dahlia/2026-07-29/shows-errors-for-eventually-due-requirements",
+    "x-derived-from": "Stripe changelog 2026-07-29: requirements.errors/future_requirements.errors can now include errors for eventually_due requirements"
+  },
+  "paths": {
+    "/webhooks/account.updated": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "object": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "requirements": {
+                              "type": "object",
+                              "properties": {
+                                "eventually_due": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "currently_due": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "errors": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "requirement": {
+                                        "type": "string"
+                                      },
+                                      "code": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "description": "Previously only errors for currently_due or past_due requirements"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

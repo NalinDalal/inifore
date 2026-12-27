@@ -6,7 +6,9 @@ import { investigateDrift } from './pipeline/investigate.ts';
 import { remediateDrift } from './pipeline/remediate.ts';
 import { dispatchRunnerForDrift } from './pipeline/runnerDispatch.ts';
 import { createPullRequestForDrift, refreshPullRequestState } from './pipeline/pullRequest.ts';
+import { enqueueJob } from './jobs.ts';
 import type { JobHandler } from './jobs.ts';
+import { runnerModeEnabled } from './config.ts';
 
 export interface WorkerDeps {
   db: Database;
@@ -58,6 +60,17 @@ export function createHandlers(deps: WorkerDeps): Partial<Record<JobRow['type'],
     if (!repo || repo.user_id !== job.user_id) throw new Error('repository not found for this account');
     try {
       const result = await syncRepository(deps, repo, report);
+      if (config.autopilot) {
+        const drifts = db.prepare(
+          `SELECT d.id FROM drift_events d
+           LEFT JOIN investigations i ON i.drift_id = d.id
+           WHERE d.repo_id = ? AND d.user_id = ? AND i.id IS NULL
+           ORDER BY d.detected_at DESC LIMIT 20`
+        ).all(repo.id, job.user_id) as Array<{ id: string }>;
+        for (const drift of drifts) {
+          enqueueJob(db, { userId: job.user_id, type: 'investigate', payload: { driftId: String(drift.id) }, dedupeKey: `investigate:${String(drift.id)}` });
+        }
+      }
       return { ...result };
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
@@ -79,6 +92,15 @@ export function createHandlers(deps: WorkerDeps): Partial<Record<JobRow['type'],
         repo,
         report,
       );
+      if (config.autopilot && result.classification === 'affected') {
+        const useRunner = runnerModeEnabled(config);
+        enqueueJob(db, {
+          userId: job.user_id,
+          type: useRunner ? 'dispatch_runner' : 'remediate',
+          payload: { driftId: drift.id },
+          dedupeKey: `remediate:${drift.id}`,
+        });
+      }
       return { ...result };
     } catch (error) {
       markInvestigationFailed(db, drift.id, error);
@@ -98,6 +120,9 @@ export function createHandlers(deps: WorkerDeps): Partial<Record<JobRow['type'],
         repo,
         report,
       );
+      if (config.autopilot && result.proven && repo.source === 'github' && repo.installation_id) {
+        enqueueJob(db, { userId: job.user_id, type: 'create_pr', payload: { driftId: drift.id }, dedupeKey: `pr:${drift.id}` });
+      }
       return { ...result };
     } catch (error) {
       markRemediationFailed(db, drift.id, error);

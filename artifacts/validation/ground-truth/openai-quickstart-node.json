@@ -1,0 +1,36 @@
+{
+  "repository": "openai-quickstart-node",
+  "scope": "full repository (manual review of manifests and source)",
+  "expected": [
+    {
+      "provider": "OpenAI",
+      "type": "sdk",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "package.json",
+          "line": 18,
+          "reason": "dependency declares openai SDK"
+        },
+        {
+          "file": "responses/index.js",
+          "line": 1,
+          "reason": "imports OpenAI SDK"
+        }
+      ]
+    },
+    {
+      "provider": "OpenAI",
+      "type": "sdk",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "chat_completions/index.js",
+          "line": 1,
+          "reason": "imports OpenAI SDK (separate entrypoint)"
+        }
+      ]
+    }
+  ],
+  "notes": "Small example repo. OpenAI SDK is the only third-party API integration. Dev dependency @biomejs/biome is tooling, not a runtime third-party API integration."
+}

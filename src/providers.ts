@@ -18,9 +18,9 @@ interface Rule {
 
 const RULES: Rule[] = [
   { meta: provider('Stripe'), match: /stripe|api\.stripe\.com/, host: /^api\.stripe\.com$/ },
-  { meta: provider('Twilio'), match: /twilio|api\.twilio\.com/, host: /^api\.twilio\.com$/ },
-  { meta: provider('OpenAI'), match: /openai|api\.openai\.com/, host: /(^|\.)openai\.com$/ },
-  { meta: provider('Anthropic'), match: /anthropic|api\.anthropic\.com/, host: /(^|\.)anthropic\.com$/ },
+  { meta: provider('Twilio', 'https://www.twilio.com/en-us/changelog'), match: /twilio|api\.twilio\.com/, host: /^api\.twilio\.com$/ },
+  { meta: provider('OpenAI', 'https://platform.openai.com/docs/changelog'), match: /openai|api\.openai\.com/, host: /(^|\.)openai\.com$/ },
+  { meta: provider('Anthropic', 'https://docs.anthropic.com/en/release-notes/api'), match: /anthropic|api\.anthropic\.com/, host: /(^|\.)anthropic\.com$/ },
   { meta: provider('Groq'), match: /groq|api\.groq\.com/, host: /(^|\.)groq\.com$/ },
   { meta: provider('xAI'), match: /x\.ai|api\.x\.ai/, host: /(^|\.)x\.ai$/ },
   { meta: provider('Mistral'), match: /mistral|api\.mistral\.ai/, host: /(^|\.)mistral\.ai$/ },
@@ -32,14 +32,14 @@ const RULES: Rule[] = [
   { meta: provider('Shopify'), match: /shopify|myshopify\.com/ },
   { meta: provider('Square'), match: /squareup|api\.squareup\.com/ },
   { meta: provider('PayPal'), match: /paypal|api-m\.paypal\.com/ },
-  { meta: provider('Slack'), match: /slack|hooks\.slack\.com/ },
-  { meta: provider('Discord'), match: /discord(api)?\.com/ },
-  { meta: provider('GitHub'), match: /api\.github\.com|octokit|@github/ },
+  { meta: provider('Slack', 'https://api.slack.com/changelog'), match: /slack|hooks\.slack\.com/ },
+  { meta: provider('Discord', 'https://discord.com/developers/docs/change-log'), match: /discord(api)?\.com/ },
+  { meta: provider('GitHub', 'https://github.blog/changelog/', 'https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json'), match: /api\.github\.com|octokit|@github/ },
   { meta: provider('SendGrid'), match: /sendgrid|api\.sendgrid\.com/ },
   { meta: provider('Mailgun'), match: /mailgun/ },
-  { meta: provider('Resend'), match: /resend/ },
+  { meta: provider('Resend', 'https://resend.com/changelog'), match: /resend/ },
   { meta: provider('Firebase'), match: /firebase|firestore|googleapis\.com\/firestore/ },
-  { meta: provider('Supabase'), match: /supabase/ },
+  { meta: provider('Supabase', 'https://supabase.com/changelog'), match: /supabase/ },
   { meta: provider('Datadog'), match: /datadog|api\.datadoghq/ },
   { meta: provider('Sentry'), match: /sentry\.io|@sentry/ },
   { meta: provider('AWS'), match: /amazonaws\.com|@aws-sdk|aws-sdk/ },
@@ -50,6 +50,7 @@ const RULES: Rule[] = [
   { meta: provider('Mapbox'), match: /mapbox/ },
   { meta: provider('OpenTelemetry'), match: /opentelemetry|otel/ },
   { meta: provider('Zendesk', 'https://developer.zendesk.com/api-reference/changelog/changelog'), match: /zendesk/, host: /(^|\.)zendesk\.com$/ },
+  { meta: provider('p5.js', 'https://github.com/processing/p5.js/releases'), match: /\bp5\.js\b|\bp5js\b/ },
 ];
 
 function provider(name: string, changelog = '', spec: string | null = null): ProviderMeta {
@@ -66,6 +67,7 @@ const KNOWN_PACKAGES = new Map<string, ProviderMeta>([
   ['@supabase/supabase-js', { name: 'Supabase', changelog: 'https://supabase.com/docs/guides/resources/release-notes', spec: null }],
   ['octokit', { name: 'GitHub', changelog: 'https://github.blog/changelog/', spec: 'https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json' }],
   ['@slack/web-api', { name: 'Slack', changelog: 'https://api.slack.com/changelog', spec: null }],
+  ['p5', { name: 'p5.js', changelog: 'https://github.com/processing/p5.js/releases', spec: null }],
 ]);
 
 /** Returns the provider meta for a dependency name, if one is recognised. */

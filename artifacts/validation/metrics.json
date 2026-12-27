@@ -1,0 +1,109 @@
+{
+  "baseline": {
+    "fixtures": {
+      "expected": 10,
+      "found": 10,
+      "recall": 1.0,
+      "precisionProxyFoundOverFoundPlusForbiddenHits": 1.0,
+      "forbiddenHits": 0,
+      "confidenceAccuracy": 1.0,
+      "duplicateIntegrationRate": 0.0,
+      "note": "Small synthetic fixtures only; not real-world accuracy evidence."
+    },
+    "realReposScoped": {
+      "note": "Computed only for repos with scoped/manual ground truth. Dub excluded from aggregate (incomplete ground truth). Integration-level TP requires provider+type match to expected third-party integration. Inbound app routes and unresolved unknown targets are counted separately, not as third-party API TP/FP unless clearly wrong.",
+      "perRepo": {
+        "openai-quickstart-node": {
+          "filesScanned": 20,
+          "findings": 25,
+          "integrations": 7,
+          "groundTruthExpected": 2,
+          "truePositives": 2,
+          "falseNegatives": 0,
+          "falsePositivesThirdParty": 1,
+          "falsePositiveExamples": ["biomejs.dev schema URL classified as direct-http probable integration"],
+          "unresolvedItems": 1,
+          "precisionThirdParty": 0.6667,
+          "recall": 1.0
+        },
+        "openai-quickstart-python": {
+          "filesScanned": 18,
+          "findings": 31,
+          "integrations": 10,
+          "groundTruthExpected": 1,
+          "truePositives": 1,
+          "falseNegatives": 0,
+          "falsePositivesThirdParty": 0,
+          "classificationNoise": 6,
+          "classificationNoiseExamples": ["inbound FastAPI routes reported as route integrations (direction inbound) mixed into inventory"],
+          "unresolvedItems": 1,
+          "precisionThirdParty": 1.0,
+          "recall": 1.0
+        },
+        "bolt-python-starter-template": {
+          "filesScanned": 35,
+          "findings": 21,
+          "integrations": 18,
+          "groundTruthExpected": 2,
+          "truePositives": 2,
+          "falseNegatives": 0,
+          "falsePositivesThirdParty": 1,
+          "falsePositiveExamples": ["https://api.slack.com/surfaces/tabs/using|*in config URL (non-API docs/manifest URL) surfaced as direct-http"],
+          "unresolvedItems": 1,
+          "precisionThirdParty": 0.6667,
+          "recall": 1.0
+        },
+        "accept-a-payment-go (scoped)": {
+          "scope": "custom-payment-flow/server/go only; full-repo inventory also scanned",
+          "fullRepoFilesScanned": 425,
+          "fullRepoFindings": 708,
+          "fullRepoIntegrations": 115,
+          "groundTruthExpected": 3,
+          "truePositivesScoped": 3,
+          "falseNegativesScoped": 0,
+          "observedNoiseExamples": ["schemas.android.com, www.w3.org, www.gradle.org, vitejs.dev, developer.android.com doc/schema URLs reported as integrations in full repo scan"],
+          "recallScoped": 1.0
+        },
+        "dub (scoped sample)": {
+          "fullRepoFilesScanned": 3970,
+          "fullRepoFindings": 3088,
+          "fullRepoIntegrations": 1767,
+          "groundTruthExpectedSample": 2,
+          "truePositivesSample": 2,
+          "falseNegativesSample": 0,
+          "aggregateComputed": false,
+          "observedNoiseExamples": ["tailwindcss.com, turbo.build, api.localhost, preview.dub.co, attacker.com-like test URLs surfaced as integrations"]
+        }
+      }
+    }
+  },
+  "after": {
+    "changes": [
+      "Filtered schema/doc/tooling URLs and $schema config lines in HTTP detector",
+      "Treated *.localhost as reserved/local dev host"
+    ],
+    "realReposScoped": {
+      "openai-quickstart-node": {
+        "filesScanned": 20,
+        "findings": 24,
+        "integrations": 6,
+        "groundTruthExpected": 2,
+        "truePositives": 2,
+        "falseNegatives": 0,
+        "falsePositivesThirdParty": 0,
+        "unresolvedItems": 1,
+        "precisionThirdParty": 1.0,
+        "recall": 1.0,
+        "note": "biomejs.dev schema false positive removed"
+      },
+      "accept-a-payment-go (scoped, full repo scan)": {
+        "fullRepoFilesScanned": 425,
+        "fullRepoFindings": 589,
+        "fullRepoIntegrations": 85,
+        "observedImprovement": "doc/schema/tooling host noise removed (schemas.android.com/www.w3.org/www.gradle.org/vitejs.dev/developer.android.com no longer reported)"
+      },
+      "notRescanned": ["openai-quickstart-python", "bolt-python-starter-template", "dub (large; rescan expensive)"]
+    },
+    "testSuite": {"pass": 161, "fail": 0}
+  }
+}

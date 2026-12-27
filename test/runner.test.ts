@@ -78,6 +78,7 @@ function sampleResult(jobId: string): RunnerResult {
     branch: 'driftlock/src-invoice-mjs-abc',
     patch: 'diff --git a/src/invoice.mjs b/src/invoice.mjs',
     changedFiles: ['src/invoice.mjs'],
+    files: [{ path: 'src/invoice.mjs', content: 'export function formatAmount(){}' }],
     prUrl: null,
     startedAt: '2026-01-01T00:00:00.000Z',
     finishedAt: '2026-01-01T00:01:00.000Z',

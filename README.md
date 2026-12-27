@@ -4,16 +4,21 @@ DriftLock detects provider API changes, determines how they affect your codebase
 
 It is a harness: deterministic systems collect evidence and enforce safety; agents interpret and act.
 
-## What it does
+## What it does (PS MVP loop)
 
-1. Scans a repo for third-party API usage (HTTP/SDK/webhooks/GraphQL/etc.).
-2. Captures call-site contracts (what code reads).
+> Dependabot for APIs: when a provider ships a breaking change (or a safe new-feature adoption), DriftLock scans the customer codebase, localizes affected usage, applies a fix, proves it, and opens a PR with evidence.
+
+1. Scans a repo for third-party API usage (HTTP/SDK/webhooks/GraphQL/RPC/webhooks/streaming/config).
+2. Captures call-site contracts (what code reads) and discovers provider sources.
 3. Watches provider specs/changelogs/docs/releases and records before/after evidence.
-4. Triages and investigates impact with an external agent (OpenCode or any command).
-5. Triggers remediation only for `affected` decisions.
-6. Proves fixes with deterministic gates (red/green/conformance) before packaging a reviewable PR artifact.
+4. Investigates impact with an external agent (evidence-cited; can mark breaking or safe adoption as `affected`).
+5. Runs remediation only for `affected` decisions (external agent command; inifore makes no LLM calls).
+6. Proves fixes with deterministic gates (red/green/conformance + test integrity) before opening a reviewable PR.
 
-Human review is required. DriftLock never silently merges or deploys.
+Human review is required. DriftLock never auto-merges or deploys.
+
+**Real demo PR (end-to-end):** https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/3  
+(real spec drift `username` → `userName`, affected code localized, agent fix applied, deterministic gates passed, PR opened with before/after + affects + fix + proof).
 
 ## Install in a repository
 
@@ -41,22 +46,36 @@ Declare sources for providers without a built-in spec/registry guess in `.driftl
 
 ## Quick demo (zero-upfront-cost, reproducible)
 
+One-command MVP harness (real scan → controlled provider-change fixture → impact analysis → remediation + independent verification → PR artifact):
+
 ```bash
-node --experimental-strip-types scripts/demo-e2e.mjs
+node --experimental-strip-types src/cli.ts demo --scenario success --out artifacts/demo
+node --experimental-strip-types src/cli.ts demo --scenario failure --out artifacts/demo
 ```
 
-This runs a synthetic Stripe invoice API change end-to-end and writes artifacts to `examples/stripe-demo/artifacts/`.
-Pass a real agent for remediation:
+Writes `artifacts/demo/<run-id>/` (`inventory.json/md`, `provider-change.json`, `impact.json`, `proposed.patch`, `verification.json`, `pr-preview.md`, `run-summary.json`, `index.html`). The provider change is a controlled local fixture (not live monitoring). No external PR is created/pushed.
+
+LLM-backed remediation (model-directed structured tool calls, opt-in; requires `OPENAI_API_KEY`):
 
 ```bash
-node --experimental-strip-types scripts/demo-e2e.mjs --agent "opencode run -m google/gemini-3-flash-preview --auto"
+OPENAI_API_KEY=... npm run fix:llm -- <repo> --watch=<spec> --baseline <file> --base <rev> --test "<cmd>" --allow-dirty
+# shell-agent path (unchanged):
+node --experimental-strip-types src/fix.ts <repo> --watch=<spec> --baseline <file> --agent "opencode run ..." --base <rev> --test "<cmd>" --allow-dirty
+```
+
+Lower-level scripted Stripe drift demo (also real/proof-gated):
+
+```bash
+node --experimental-strip-types scripts/demo-e2e.mjs
 ```
 
 See [DEMO.md](DEMO.md).
 
 ## Web app
 
-The same engine behind a browser workspace: sign in, connect a repository, read the change feed and investigation, review proof, and open a draft pull request.
+Set `DRIFTLOCK_AUTO_SYNC_MS` to poll monitored repos automatically, and `DRIFTLOCK_AUTOPILOT=1` to chain investigation/remediation/PR after detected changes (proof gates still required).
+
+The same engine behind a browser workspace: sign in, connect a repository, read the change feed and investigation, review proof, and open a pull request.
 
 ```bash
 npm run web        # node src/web/server.ts
@@ -93,12 +112,13 @@ node src/runner.ts run-job --job job.json --workdir . --result-out result.json
 node src/runner.ts run-job --job-url "$DRIFTLOCK_JOB_URL" --job-token "$DRIFTLOCK_JOB_TOKEN" --workdir .
 ```
 
-The result envelope includes the proof report, changed files, patch, branch, and optional draft PR URL. A callback that claims success without `report.proven` is downgraded to `not_proven`, never trusted.
+The result envelope includes the proof report, changed files, patch, branch, and optional PR URL. A callback that claims success without `report.proven` is downgraded to `not_proven`, never trusted.
 
 ## Core commands
 
 ```bash
 node src/cli.ts <repo> --out .driftlock                 # scan inventory
+node src/cli.ts endpoints <repo> --json --out .driftlock # map/dedupe API integrations (definite/probable/unresolved)
 node src/contract.ts <repo> --out .driftlock            # capture contracts
 node src/observe.ts <repo> --watch=<spec-url> --watch-only --update --baseline .driftlock/baseline.json
 node src/observe.ts <repo> --watch=<spec-url> --watch-only --baseline .driftlock/baseline.json --out .driftlock
@@ -107,6 +127,8 @@ node src/prove.ts <repo> --watch=<spec-url> --watch-only --baseline .driftlock/b
 node src/fix.ts <repo> --watch=<spec-url> --watch-only --baseline .driftlock/baseline.json --agent "opencode run -m <model>" --base <rev> --test "npm test"
 node src/pr.ts <repo> --base <rev>                       # packages proven remediation only
 ```
+
+Discovery validation (fixture-based): `npm run test:discovery` (reports recall, precision proxy, forbidden hits, confidence accuracy, duplicate rate for Node/TS, Python, Go fixtures).
 
 Observer 2.0 (agentic control plane over deterministic evidence):
 
@@ -127,7 +149,7 @@ node src/agentic.ts --events .driftlock/observer/change-events.json --repos .dri
 
 ## Status
 
-Working E2E demo (scripted and real-agent), one-command `init` install, ephemeral runner protocol with signed callbacks (simulated locally), and 147 passing tests. Real-repo, live-GitHub-PR, and live runner-workflow production validation still outstanding; see [LIMITATIONS.md](LIMITATIONS.md).
+Working E2E demo (scripted and real-agent), one-command `init` install, agent-localized remediation (investigation can localize when deterministic contract matching misses), ephemeral runner protocol with signed callbacks (simulated locally), optional auto-sync/autopilot scheduling, and 148 passing tests. Real-repo, live-GitHub-PR, and live runner-workflow production validation still outstanding; see [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Docs
 

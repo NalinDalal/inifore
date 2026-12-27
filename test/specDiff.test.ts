@@ -222,3 +222,47 @@ test('diffSpec: swagger 2.0 response schemas and array items are diffed', () => 
   assert.equal(changed[0].after, 'number');
   assert.match(changed[0].path, /200\[\]\.status$/);
 });
+
+test('x-breaking-change annotation surfaces documented behavior changes', () => {
+  const make = (after: boolean) => ({
+    openapi: '3.0.0',
+    paths: {
+      '/webhooks/account.updated': {
+        post: {
+          responses: {
+            200: {
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      requirements: {
+                        type: 'object',
+                        properties: {
+                          errors: {
+                            type: 'array',
+                            description: after ? 'includes eventually_due' : 'only currently_due',
+                            ...(after ? { 'x-breaking-change': true } : {}),
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  const before = parseSpec(JSON.stringify(make(false)));
+  const after = parseSpec(JSON.stringify(make(true)));
+  assert.ok(before && after);
+  const events = diffSpec('Stripe:spec', before, after);
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.kind, 'breaking');
+  assert.equal(events[0]?.before, 'only currently_due');
+  assert.equal(events[0]?.after, 'includes eventually_due');
+  assert.match(events[0]?.path ?? '', /requirements\.errors$/);
+});

@@ -102,7 +102,7 @@ export async function investigateDrift(
       `Packet: ${packetPath}`,
       `Repository: ${repo.workspace}`,
       `Write the decision JSON to: ${decisionPath}`,
-      'Only classify as affected when the cited evidence shows a real impact. Otherwise use potentially_affected or not_affected.',
+      'Classify as affected when cited evidence shows a real breakage OR a clear, low-risk adoption opportunity in existing usage. Otherwise use potentially_affected or not_affected.',
       'Cite files as repository-relative paths with an optional line number (for example src/client.ts:42).',
     ].join('\n');
     const run = await runAgentCommand(agentCmd, prompt, repo.workspace, logPath, config.agentTimeoutMs);

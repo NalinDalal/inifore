@@ -61,6 +61,7 @@ import {
 import type { GithubInstallation, GithubRepoSummary } from './github.ts';
 import { enqueueJob } from './jobs.ts';
 import { git, isGitRepo } from './workspaces.ts';
+import { loadInventory } from '../store.ts';
 import {
   activeJobFor,
   dashboardCounts,
@@ -558,7 +559,7 @@ export function createApp(deps: AppDeps): AppHandler {
     }
   });
 
-  router.get('/repos/:id', (req, res, ctx) => {
+  router.get('/repos/:id', async (req, res, ctx) => {
     const auth = pageAuth(req, res, ctx.url);
     if (!auth) return;
     const repo = requireRepo(auth.user.id, ctx.params.id);
@@ -568,6 +569,31 @@ export function createApp(deps: AppDeps): AppHandler {
     const discoveryRow = db.prepare('SELECT value FROM repo_kv WHERE repo_id = ? AND key = ?').get(repo.id, 'discovery-result') as { value: string } | undefined;
     let discovery: Record<string, unknown> | null = null;
     if (discoveryRow?.value) { try { discovery = JSON.parse(String(discoveryRow.value)); } catch { discovery = null; } }
+
+    const q = (ctx.url.searchParams.get('q') ?? '').trim().slice(0, 200);
+    let endpointSearch: { q: string; results: { provider: string | null; target: string | null; pattern: string; file: string; line: number; snippet: string; detail: string }[]; total: number } | undefined;
+    if (q) {
+      const inventory = await loadInventory(repo.workspace);
+      const needle = q.toLowerCase();
+      const all = (inventory?.findings ?? []).filter((f) => {
+        const hay = `${f.provider ?? ''} ${f.target ?? ''} ${f.pattern} ${f.file} ${f.snippet} ${f.detail}`.toLowerCase();
+        return hay.includes(needle);
+      });
+      endpointSearch = {
+        q,
+        total: all.length,
+        results: all.slice(0, 100).map((f) => ({
+          provider: f.provider,
+          target: f.target,
+          pattern: f.pattern,
+          file: f.file,
+          line: f.line,
+          snippet: f.snippet,
+          detail: f.detail,
+        })),
+      };
+    }
+
     render(req, res, auth, {
       title: repo.full_name,
       active: 'repos',
@@ -581,6 +607,7 @@ export function createApp(deps: AppDeps): AppHandler {
         agentConfigured: agentConfiguredFor(db, config, auth.user.id),
         githubReady,
         discovery,
+        endpointSearch,
       }),
     });
   });
@@ -1021,6 +1048,16 @@ export function createApp(deps: AppDeps): AppHandler {
     }
     try {
       const outcome = applyRunnerResult(db, job, result);
+      if (config.autopilot && outcome.proven) {
+        const rem = db.prepare('SELECT * FROM remediations WHERE id = ?').get(outcome.remediationId) as Record<string, unknown> | undefined;
+        if (rem) {
+          const repoRow = db.prepare('SELECT * FROM repos WHERE id = ?').get(String(rem.repo_id)) as Record<string, unknown> | undefined;
+          const existingPr = db.prepare('SELECT id FROM pull_requests WHERE remediation_id = ?').get(outcome.remediationId);
+          if (repoRow && !existingPr && repoRow.source === 'github' && repoRow.installation_id) {
+            enqueueJob(db, { userId: String(rem.user_id), type: 'create_pr', payload: { driftId: String(rem.drift_id) }, dedupeKey: `pr:${String(rem.drift_id)}` });
+          }
+        }
+      }
       sendJson(res, 200, { ok: true, ...outcome });
     } catch (error) {
       sendJson(res, 409, { error: error instanceof Error ? error.message : String(error) });

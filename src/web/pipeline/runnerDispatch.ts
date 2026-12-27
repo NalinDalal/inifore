@@ -8,7 +8,7 @@ import { buildRunnerJob, dispatchRunnerJobEndpoint, dispatchRunnerJobGithub } fr
 import { parseRunnerJob } from '../../runner/protocol.ts';
 import type { RunnerJob } from '../../runner/protocol.ts';
 import { baselineForEvent } from './remediate.ts';
-import { evidenceBody, parseChangeEvent, parseImpacts } from './shared.ts';
+import { evidenceBody, parseChangeEvent, parseImpacts, parseJsonArray, parseJsonRecord } from './shared.ts';
 import { syncArtifactsDir } from './sync.ts';
 
 export interface RunnerDispatchDeps {
@@ -58,7 +58,14 @@ export async function dispatchRunnerForDrift(
   const body = evidenceBody(db, repo.id, event.sourceId, event.before.hash);
   if (!body) throw new Error('the pre-change evidence body is missing; cannot establish a baseline for proof');
   const impacts = parseImpacts(drift.impacts);
-  if (impacts.length === 0) throw new Error('no impacted call sites were matched; refusing to ask an agent for a speculative fix');
+  const decision = parseJsonRecord(String(investigationRow.decision ?? null));
+  const decisionFiles = Array.isArray(decision?.impactedFiles) ? decision.impactedFiles.filter((v): v is string => typeof v === 'string') : [];
+  const verifiedRows = parseJsonArray(String(investigationRow.verified_locations ?? '[]'));
+  const verifiedFiles = verifiedRows.map((v) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>).path : null)).filter((v): v is string => typeof v === 'string');
+  const hintedFiles = [...new Set([...decisionFiles, ...verifiedFiles])];
+  if (impacts.length === 0 && hintedFiles.length === 0) {
+    throw new Error('no impacted call sites were matched and investigation produced no localized files; refusing speculative remediation');
+  }
 
   report(10, 'reading captured contracts for the runner');
   let contracts: string;
@@ -119,6 +126,24 @@ export async function dispatchRunnerForDrift(
       baseline: JSON.stringify(baselineForEvent(event, body)),
       contracts,
       createPr: true,
+      trustAgentProof: config.trustAgentProof,
+      proofMode: config.proofMode,
+      investigation: {
+        classification: (String(investigationRow.classification ?? 'affected') as 'affected'),
+        confidence: (String(investigationRow.confidence ?? 'low') as 'low'),
+        summary: String(investigationRow.summary ?? 'Investigation marked this change as affected.'),
+        impactedFiles: hintedFiles,
+        citations: Array.isArray(decision?.citations) ? decision.citations.filter((v): v is string => typeof v === 'string') : event.citations,
+      },
+      event: {
+        provider: event.provider,
+        sourceId: event.sourceId,
+        sourceKind: event.sourceKind,
+        summary: event.summary,
+        detectedAt: event.detectedAt,
+        citations: event.citations,
+        drift: event.drift.map((d) => ({ kind: d.kind, category: d.category, path: d.path, before: d.before, after: d.after, detail: d.detail })),
+      },
     },
   });
 

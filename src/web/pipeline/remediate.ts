@@ -10,7 +10,7 @@ import type { FixArgs } from '../../agent/fixRun.ts';
 import { serializeBaseline } from '../../observer/baseline.ts';
 import type { Baseline } from '../../observer/types.ts';
 import { capturePatch, gitHead, resetWorkspaceForRemediation } from '../workspaces.ts';
-import { evidenceBody, parseChangeEvent, parseImpacts } from './shared.ts';
+import { evidenceBody, parseChangeEvent, parseImpacts, parseJsonArray, parseJsonRecord } from './shared.ts';
 import { syncArtifactsDir } from './sync.ts';
 import { appendRemediationEvent } from './events.ts';
 
@@ -25,6 +25,8 @@ export interface RemediateResult {
   remediationId: string;
   status: RemediationRow['status'];
   proven: boolean;
+  needsHumanReview: boolean;
+  stopReason: string;
   changedFiles: string[];
   gates: number;
 }
@@ -100,7 +102,18 @@ export async function remediateDrift(
   const body = evidenceBody(db, repo.id, event.sourceId, before.hash);
   if (!body) throw new Error('the pre-change evidence body is missing; cannot establish a baseline for proof');
   const impacts = parseImpacts(drift.impacts);
-  if (impacts.length === 0) throw new Error('no impacted call sites were matched; refusing to ask an agent for a speculative fix');
+  const decision = parseJsonRecord(investigation.decision);
+  const decisionFiles = Array.isArray(decision?.impactedFiles)
+    ? decision.impactedFiles.filter((v): v is string => typeof v === 'string')
+    : [];
+  const verifiedRows = parseJsonArray(investigation.verified_locations);
+  const verifiedFiles = verifiedRows
+    .map((v) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>).path : null))
+    .filter((v): v is string => typeof v === 'string');
+  const hintedFiles = [...new Set([...decisionFiles, ...verifiedFiles])];
+  if (impacts.length === 0 && hintedFiles.length === 0) {
+    throw new Error('no impacted call sites were matched and investigation produced no localized files; refusing speculative remediation');
+  }
 
   const existing = db.prepare('SELECT * FROM remediations WHERE drift_id = ?').get(drift.id);
   const remediationId = existing ? String(existing.id) : newId('rem');
@@ -151,6 +164,17 @@ export async function remediateDrift(
     maxRounds,
     allowDirty: true,
     prepareOnly: false,
+    timeoutMs,
+    trustAgentProof: config.trustAgentProof,
+    proofMode: config.proofMode,
+    event,
+    investigation: {
+      classification: investigation.classification ?? 'affected',
+      confidence: investigation.confidence ?? 'low',
+      summary: investigation.summary ?? 'Investigation marked this change as affected.',
+      impactedFiles: hintedFiles,
+      citations: Array.isArray(decision?.citations) ? decision.citations.filter((v): v is string => typeof v === 'string') : event.citations,
+    },
   };
 
   report(25, 'agent is preparing the fix');
@@ -205,14 +229,26 @@ export async function remediateDrift(
       .run(msg, JSON.stringify(runMeta), nowIso(), remediationId);
     throw new Error(msg);
   }
-  // Scope integrity: flag changes outside impacted source files and tests
-  const impactedFiles = new Set(impacts.map((i) => i.contract.file));
-  const outOfScope = result.report.changedFiles.filter((f) => !f.startsWith('.driftlock/') && !impactedFiles.has(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f) && !/_test\.\w+$/.test(f) && !f.includes('__tests__/'));
+  // Scope integrity: flag changes outside impacted/test/.driftlock files.
+  const normalize = (file: string): string => file.replace(/^\.\//, '').replace(/:\d+$/, '');
+  const allowed = new Set([
+    ...impacts.map((i) => normalize(i.contract.file)),
+    ...hintedFiles.map(normalize),
+  ]);
+  const outOfScope = result.report.changedFiles.filter((f) => {
+    const n = normalize(f);
+    if (n.startsWith('.driftlock/')) return false;
+    if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(n) || /_test\.\w+$/.test(n) || n.includes('__tests__/') || n.includes('/test/') || n.startsWith('test/')) return false;
+    return allowed.size > 0 ? !allowed.has(n) : false;
+  });
   runMeta.outOfScopeFiles = outOfScope;
+  runMeta.agentLocalizedOnly = impacts.length === 0;
   if (outOfScope.length > 0) {
-    // keep report but mark not proven; record
     result.report.proven = false;
     result.report.unverified = [...result.report.unverified, `Out-of-scope files changed: ${outOfScope.join(', ')}`];
+  }
+  if (impacts.length === 0) {
+    result.report.unverified = [...result.report.unverified, 'No deterministic contract-to-diff impact was matched; localization relied on agent investigation and the red/green proof gates.'];
   }
   runMeta.changedFiles = result.report.changedFiles;
 
@@ -240,8 +276,8 @@ export async function remediateDrift(
   // If proof passes, mark as proven; if fails, mark as not_proven
   const proofGateStatus: RemediationRow['status'] = result.report.proven ? 'proven' : 'not_proven';
   const gates = (result.report.proof?.gates ?? []).map((g:any)=>({name:g.name,passed:g.passed}));
-  ev('proof.completed', 'proof', proofGateStatus, { proven: result.report.proven, gates, changedFiles: changed, outOfScope, patchDigest }, { filePaths: changed });
-  ev('run.finished', 'driftlock', proofGateStatus, { proven: result.report.proven, patchDigest });
+  ev('proof.completed', 'proof', proofGateStatus, { proven: result.report.proven, needsHumanReview: result.report.needsHumanReview === true, stopReason: result.report.stopReason, gates, changedFiles: changed, outOfScope, patchDigest }, { filePaths: changed });
+  ev('run.finished', 'driftlock', proofGateStatus, { proven: result.report.proven, needsHumanReview: result.report.needsHumanReview === true, stopReason: result.report.stopReason, patchDigest });
 
   db.prepare(`
     UPDATE remediations SET status = ?, report = ?, diff = ?, changed_files = ?, run_meta = ?, finished_at = ?
@@ -252,6 +288,8 @@ export async function remediateDrift(
     remediationId,
     status: proofGateStatus,
     proven: result.report.proven,
+    needsHumanReview: result.report.needsHumanReview === true,
+    stopReason: result.report.stopReason ?? (result.report.proven ? 'proven' : 'gates_failed'),
     changedFiles: changed,
     gates: result.report.proof ? result.report.proof.gates.filter((gate) => gate.passed).length : 0,
   };

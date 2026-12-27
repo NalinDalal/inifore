@@ -1,0 +1,910 @@
+{
+  "repo": "/tmp/inifore-audit/repos/openai-quickstart-node",
+  "scannedAt": "2026-12-27T10:19:15.740Z",
+  "state": {
+    "head": "7bcc5204b2ed15930746eb1cffee58d9de6c03f9",
+    "branch": "main",
+    "dirty": false
+  },
+  "filesScanned": 20,
+  "providers": [
+    {
+      "name": "OpenAI",
+      "recognized": true,
+      "changelog": "https://platform.openai.com/docs/changelog",
+      "spec": null,
+      "patterns": [
+        "direct-http",
+        "sdk",
+        "env-var"
+      ],
+      "findings": [
+        {
+          "pattern": "direct-http",
+          "file": "batch/index.js",
+          "line": 27,
+          "snippet": "`Check https://platform.openai.com/batches for input_file_id ${file.id} before resubmitting.`,",
+          "provider": "OpenAI",
+          "target": "https://platform.openai.com/batches",
+          "detail": "absolute API URL",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "package.json",
+          "line": 18,
+          "snippet": "openai",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "provider SDK dependency",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "batch/index.js",
+          "line": 2,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "batch/retrieve_results.js",
+          "line": 3,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "chat_completions/function_calling.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "chat_completions/index.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "chat_completions/multi_turn.js",
+          "line": 2,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "chat_completions/vision.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "embeddings/index.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "fine_tuning/index.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "fine_tuning/use_model.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "images/index.js",
+          "line": 2,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "moderation/images.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "moderation/index.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 3,
+          "snippet": "Run your first [Responses API](https://developers.openai.com/api/docs/quickstart) request, then explore chat, tool calling, images, embeddings, moderation, and…",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 15,
+          "snippet": "If you use nvm, run `nvm install` after `cd openai-quickstart-node` and before `npm ci` to select the version in `.nvmrc`.",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 41,
+          "snippet": "Start with the [Responses API](https://developers.openai.com/api/docs/guides/text) for new projects. The first request and math tutor use `gpt-6.3-astra`. The …",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 58,
+          "snippet": "- The tutor uses Code Interpreter on both turns and can incur a separate [container charge](https://developers.openai.com/api/docs/guides/tools-code-interprete…",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "responses/index.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "responses/math_tutor.js",
+          "line": 1,
+          "snippet": "import OpenAI from \"openai\";",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "env-var",
+          "file": "test-support/mock-poll-delay.js",
+          "line": 8,
+          "snippet": "const url = new URL(`/test/delay/${ms}`, process.env.OPENAI_BASE_URL);",
+          "provider": "OpenAI",
+          "target": "OPENAI_BASE_URL",
+          "detail": "endpoint config read via process.env",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": ".env.example",
+          "line": 2,
+          "snippet": "OPENAI_API_KEY=",
+          "provider": "OpenAI",
+          "target": "OPENAI_API_KEY",
+          "detail": "configured API credential (OPENAI_API_KEY)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "package.json",
+          "line": 18,
+          "snippet": "\"openai\": \"^7.82.1\"",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "configured API setting (openai)",
+          "confidence": "probable",
+          "direction": "unknown"
+        }
+      ]
+    },
+    {
+      "name": "biomejs.dev",
+      "recognized": false,
+      "changelog": null,
+      "spec": null,
+      "patterns": [
+        "direct-http"
+      ],
+      "findings": [
+        {
+          "pattern": "direct-http",
+          "file": "biome.json",
+          "line": 2,
+          "snippet": "\"$schema\": \"https://biomejs.dev/schemas/2.6.11/schema.json\",",
+          "provider": null,
+          "target": "https://biomejs.dev/schemas/2.6.11/schema.json",
+          "detail": "external URL in config",
+          "confidence": "probable",
+          "direction": "outbound"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "pattern": "direct-http",
+      "file": "batch/index.js",
+      "line": 27,
+      "snippet": "`Check https://platform.openai.com/batches for input_file_id ${file.id} before resubmitting.`,",
+      "provider": "OpenAI",
+      "target": "https://platform.openai.com/batches",
+      "detail": "absolute API URL",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "direct-http",
+      "file": "biome.json",
+      "line": 2,
+      "snippet": "\"$schema\": \"https://biomejs.dev/schemas/2.6.11/schema.json\",",
+      "provider": null,
+      "target": "https://biomejs.dev/schemas/2.6.11/schema.json",
+      "detail": "external URL in config",
+      "confidence": "probable",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "direct-http",
+      "file": "test-support/mock-poll-delay.js",
+      "line": 9,
+      "snippet": "await fetch(url, { method: \"POST\" });",
+      "provider": null,
+      "target": null,
+      "detail": "fetch call, URL not a literal",
+      "confidence": "unresolved",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "package.json",
+      "line": 18,
+      "snippet": "openai",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "provider SDK dependency",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "batch/index.js",
+      "line": 2,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "batch/retrieve_results.js",
+      "line": 3,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "chat_completions/function_calling.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "chat_completions/index.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "chat_completions/multi_turn.js",
+      "line": 2,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "chat_completions/vision.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "embeddings/index.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "fine_tuning/index.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "fine_tuning/use_model.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "images/index.js",
+      "line": 2,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "moderation/images.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "moderation/index.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 3,
+      "snippet": "Run your first [Responses API](https://developers.openai.com/api/docs/quickstart) request, then explore chat, tool calling, images, embeddings, moderation, and…",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 15,
+      "snippet": "If you use nvm, run `nvm install` after `cd openai-quickstart-node` and before `npm ci` to select the version in `.nvmrc`.",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 41,
+      "snippet": "Start with the [Responses API](https://developers.openai.com/api/docs/guides/text) for new projects. The first request and math tutor use `gpt-6.3-astra`. The …",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 58,
+      "snippet": "- The tutor uses Code Interpreter on both turns and can incur a separate [container charge](https://developers.openai.com/api/docs/guides/tools-code-interprete…",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "responses/index.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "responses/math_tutor.js",
+      "line": 1,
+      "snippet": "import OpenAI from \"openai\";",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "env-var",
+      "file": "test-support/mock-poll-delay.js",
+      "line": 8,
+      "snippet": "const url = new URL(`/test/delay/${ms}`, process.env.OPENAI_BASE_URL);",
+      "provider": "OpenAI",
+      "target": "OPENAI_BASE_URL",
+      "detail": "endpoint config read via process.env",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": ".env.example",
+      "line": 2,
+      "snippet": "OPENAI_API_KEY=",
+      "provider": "OpenAI",
+      "target": "OPENAI_API_KEY",
+      "detail": "configured API credential (OPENAI_API_KEY)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "package.json",
+      "line": 18,
+      "snippet": "\"openai\": \"^7.82.1\"",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "configured API setting (openai)",
+      "confidence": "probable",
+      "direction": "unknown"
+    }
+  ],
+  "counts": {
+    "direct-http": 3,
+    "sdk": 19,
+    "env-var": 3
+  },
+  "integrations": [
+    {
+      "id": "biomejs-dev-7bcf1dfdbdb0",
+      "provider": "biomejs.dev",
+      "recognized": false,
+      "host": "biomejs.dev",
+      "type": "direct-http",
+      "direction": "outbound",
+      "target": "https://biomejs.dev/schemas/2.6.11/schema.json",
+      "method": null,
+      "path": "/schemas/2.6.11/schema.json",
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "biome.json",
+          "line": 2,
+          "pattern": "direct-http",
+          "detail": "external URL in config",
+          "snippet": "\"$schema\": \"https://biomejs.dev/schemas/2.6.11/schema.json\",",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "openai-4aecee2007db",
+      "provider": "OpenAI",
+      "recognized": true,
+      "host": "platform.openai.com",
+      "type": "direct-http",
+      "direction": "outbound",
+      "target": "https://platform.openai.com/batches",
+      "method": null,
+      "path": "/batches",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "batch/index.js",
+          "line": 27,
+          "pattern": "direct-http",
+          "detail": "absolute API URL",
+          "snippet": "`Check https://platform.openai.com/batches for input_file_id ${file.id} before resubmitting.`,",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "openai-adf9a99acd42",
+      "provider": "OpenAI",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "openai",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "package.json",
+          "line": 18,
+          "pattern": "env-var",
+          "detail": "configured API setting (openai)",
+          "snippet": "\"openai\": \"^7.82.1\"",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "openai-a7695f594cd1",
+      "provider": "OpenAI",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "OPENAI_API_KEY",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": ".env.example",
+          "line": 2,
+          "pattern": "env-var",
+          "detail": "configured API credential (OPENAI_API_KEY)",
+          "snippet": "OPENAI_API_KEY=",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "openai-0356af8ee59c",
+      "provider": "OpenAI",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "OPENAI_BASE_URL",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "test-support/mock-poll-delay.js",
+          "line": 8,
+          "pattern": "env-var",
+          "detail": "endpoint config read via process.env",
+          "snippet": "const url = new URL(`/test/delay/${ms}`, process.env.OPENAI_BASE_URL);",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "openai-b5489476476f",
+      "provider": "OpenAI",
+      "recognized": true,
+      "host": null,
+      "type": "sdk",
+      "direction": "outbound",
+      "target": "openai",
+      "method": null,
+      "path": null,
+      "packageName": "openai",
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "batch/index.js",
+          "line": 2,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "batch/retrieve_results.js",
+          "line": 3,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "chat_completions/function_calling.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "chat_completions/index.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "chat_completions/multi_turn.js",
+          "line": 2,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "chat_completions/vision.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "embeddings/index.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "fine_tuning/index.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "fine_tuning/use_model.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "images/index.js",
+          "line": 2,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "moderation/images.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "moderation/index.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "package.json",
+          "line": 18,
+          "pattern": "sdk",
+          "detail": "provider SDK dependency",
+          "snippet": "openai",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 15,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "If you use nvm, run `nvm install` after `cd openai-quickstart-node` and before `npm ci` to select the version in `.nvmrc`.",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 3,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "Run your first [Responses API](https://developers.openai.com/api/docs/quickstart) request, then explore chat, tool calling, images, embeddings, moderation, and…",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 41,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "Start with the [Responses API](https://developers.openai.com/api/docs/guides/text) for new projects. The first request and math tutor use `gpt-6.3-astra`. The …",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 58,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "- The tutor uses Code Interpreter on both turns and can incur a separate [container charge](https://developers.openai.com/api/docs/guides/tools-code-interprete…",
+          "confidence": "definite"
+        },
+        {
+          "file": "responses/index.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        },
+        {
+          "file": "responses/math_tutor.js",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "import OpenAI from \"openai\";",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "unresolved-3a123f4c7d23",
+      "provider": "unresolved",
+      "recognized": false,
+      "host": null,
+      "type": "direct-http",
+      "direction": "outbound",
+      "target": null,
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "unresolved",
+      "confidenceReason": "dynamic or unresolved reference; manual review required",
+      "unresolvedReason": "dynamic_or_unresolved_target",
+      "evidence": [
+        {
+          "file": "test-support/mock-poll-delay.js",
+          "line": 9,
+          "pattern": "direct-http",
+          "detail": "fetch call, URL not a literal",
+          "snippet": "await fetch(url, { method: \"POST\" });",
+          "confidence": "unresolved"
+        }
+      ]
+    }
+  ]
+}

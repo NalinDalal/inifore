@@ -1,0 +1,63 @@
+{
+  "repository": "accept-a-payment-go",
+  "scope": "scoped manual audit: custom-payment-flow/server/go (not whole multi-language sample repo)",
+  "expected": [
+    {
+      "provider": "Stripe",
+      "type": "sdk",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "custom-payment-flow/server/go/go.mod",
+          "line": 6,
+          "reason": "requires github.com/stripe/stripe-go/v87"
+        },
+        {
+          "file": "custom-payment-flow/server/go/server.go",
+          "line": 14,
+          "reason": "imports stripe-go"
+        }
+      ]
+    },
+    {
+      "provider": "Stripe",
+      "type": "env-var",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "custom-payment-flow/server/go/server.go",
+          "line": 30,
+          "reason": "reads STRIPE_SECRET_KEY"
+        },
+        {
+          "file": "custom-payment-flow/server/go/server.go",
+          "line": 70,
+          "reason": "reads STRIPE_PUBLISHABLE_KEY"
+        },
+        {
+          "file": "custom-payment-flow/server/go/server.go",
+          "line": 170,
+          "reason": "reads STRIPE_WEBHOOK_SECRET"
+        }
+      ]
+    },
+    {
+      "provider": "Stripe",
+      "type": "webhook",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "custom-payment-flow/server/go/server.go",
+          "line": 44,
+          "reason": "registers /webhook handler"
+        },
+        {
+          "file": "custom-payment-flow/server/go/server.go",
+          "line": 170,
+          "reason": "verifies Stripe webhook signature"
+        }
+      ]
+    }
+  ],
+  "notes": "Scoped to one Go server inside a large multi-language Stripe sample repo. The full repo contains many other language samples and expected duplicate/noise findings; full-repo ground truth not manually completed."
+}

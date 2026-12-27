@@ -6,6 +6,10 @@ const MAX_DEPTH = 12;
 export interface Flat {
   type: string;
   required: boolean;
+  /** Optional description for documenting behavior changes. */
+  description?: string;
+  /** Explicit spec annotation for documented breaking behavior changes. */
+  breakingFlag?: boolean;
 }
 
 export type Doc = Record<string, unknown>;
@@ -213,7 +217,12 @@ function flatten(
     if (!prop) continue;
     const key = `${prefix}.${name}`;
     const isRequired = parentRequired && required.includes(name);
-    into.set(key, { type: typeOf(prop), required: isRequired });
+    into.set(key, {
+      type: typeOf(prop),
+      required: isRequired,
+      ...(typeof prop.description === 'string' ? { description: prop.description } : {}),
+      ...(prop['x-breaking-change'] === true ? { breakingFlag: true } : {}),
+    });
     flatten(doc, prop, key, isRequired, into, depth + 1);
   }
 }
@@ -237,6 +246,12 @@ function diffFlats(
     if (current.type !== old.type) {
       events.push(event(source, 'breaking', category, key,
         old.type, current.type, 'type changed'));
+      continue;
+    }
+    if (current.breakingFlag === true && old.breakingFlag !== true) {
+      events.push(event(source, 'breaking', category, key,
+        old.description ?? old.type, current.description ?? current.type,
+        'documented breaking behavior change (field now covers additional values)'));
       continue;
     }
     if (current.required !== old.required) {

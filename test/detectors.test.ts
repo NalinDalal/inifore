@@ -9,6 +9,7 @@ import { detectRpc } from '../src/detectors/rpc.ts';
 import { detectSdk } from '../src/detectors/sdk.ts';
 import { detectStreaming } from '../src/detectors/streaming.ts';
 import { detectWebhook } from '../src/detectors/webhook.ts';
+import { detectRoutes } from '../src/detectors/routes.ts';
 
 function file(path: string, content: string): SourceFile {
   return { path, content, lines: content.split('\n') };
@@ -168,4 +169,42 @@ test('env: reads are classified and attributed', () => {
   assert.match(findings[0].detail, /credential read/);
   assert.match(findings[1].detail, /endpoint config read/);
   assert.equal(findings[2].provider, null);
+});
+
+test('direct http: captures method and path from client calls', () => {
+  const findings = detectHttp([
+    file('src/api.ts', [
+      "axios.get('/v1/users');",
+      "await fetch(`/v1/users/${id}`);",
+      "const c = ky.post('/v1/charges');",
+    ].join('\n')),
+  ]);
+
+  assert.equal(findings.length, 3);
+  assert.equal(findings[0].target, '/v1/users');
+  assert.match(findings[0].detail, /GET/);
+  assert.equal(findings[1].target, '/v1/users/:param');
+  assert.match(findings[1].detail, /fetch call/);
+  assert.equal(findings[2].target, '/v1/charges');
+  assert.match(findings[2].detail, /POST/);
+});
+
+test('routes: detects server route definitions', () => {
+  const findings = detectRoutes([
+    file('src/server.ts', [
+      "app.get('/users/:id', handler);",
+      "router.post('/v1/charges', createCharge);",
+      "server.delete('/v1/charges/:id', del);",
+      "app.post('/webhooks/stripe', hook);",
+    ].join('\n')),
+    file('app/api/health/route.ts', "export async function GET() { return Response.json({ ok: true }); }"),
+  ]);
+
+  const targets = findings.map((f) => f.target);
+  assert.ok(targets.includes('GET /users/:id'));
+  assert.ok(targets.includes('POST /v1/charges'));
+  assert.ok(targets.includes('DELETE /v1/charges/:id'));
+  assert.ok(!targets.includes('POST /webhooks/stripe'));
+  assert.ok(targets.includes('GET /api/health'));
+  assert.ok(findings.every((f) => f.pattern === 'route'));
 });

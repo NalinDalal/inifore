@@ -13,13 +13,30 @@ export interface RoundResult {
   note: string;
 }
 
+export interface AgentSelfProof {
+  claimed: boolean;
+  passed: boolean;
+  testCommand: string | null;
+  notes: string[];
+  commands: string[];
+}
+
 export interface RemediationReport {
+  /** True only when deterministic gates passed and test integrity is preserved. */
   proven: boolean;
+  /** True when the agent attested success (never sufficient for proven/PR). */
+  attested: boolean;
+  /** True when a human should review/escalate (not proven, stuck, or unsafe). */
+  needsHumanReview: boolean;
+  /** Machine-readable reason for stopping. */
+  stopReason: 'proven' | 'max_rounds' | 'gates_failed' | 'no_changes' | 'unsafe_attested';
   rounds: RoundResult[];
   changedFiles: string[];
   integrity: TestIntegrity;
   proof: ProofReport | null;
   unverified: string[];
+  agentProof: AgentSelfProof | null;
+  proofMode: 'deterministic' | 'agent_driven' | 'agent_attested_unsafe';
 }
 
 export function extractTestTitles(content: string): string[] {
@@ -78,21 +95,52 @@ export function buildReport(input: {
   proof: ProofReport | null;
   hadTypecheck?: boolean;
   ranLiveIntegration?: boolean;
+  agentProof?: AgentSelfProof | null;
+  proofMode?: RemediationReport['proofMode'];
+  trustAgentProof?: boolean;
 }): RemediationReport {
   const proof = input.proof;
+  const agentProof = input.agentProof ?? null;
+  const proofMode = input.proofMode ?? (input.trustAgentProof ? 'agent_attested_unsafe' : 'deterministic');
   const proven = proof !== null && proof.proven && input.integrity.preserved;
+  const attested = agentProof?.claimed === true && agentProof.passed === true && input.integrity.preserved;
+  const unverified = deriveUnverified({
+    proof,
+    changedFiles: input.changedFiles,
+    hadTypecheck: input.hadTypecheck === true,
+    ranLiveIntegration: input.ranLiveIntegration === true,
+  });
+  if (input.trustAgentProof) {
+    unverified.unshift('UNSAFE MODE: agent attestation was recorded, but it does NOT satisfy proof. Deterministic gates are required for proven/PR.');
+  }
+  if (agentProof?.claimed) {
+    unverified.push(`Agent self-proof claimed ${agentProof.passed ? 'pass' : 'fail'}${agentProof.testCommand ? ` (test: ${agentProof.testCommand})` : ''}.`);
+  }
+  if (proofMode === 'agent_driven') {
+    unverified.push('Agent-chosen verification command was recorded/executed as evidence only; authoritative configured tests/gates were used for proof.');
+  }
+  if (attested && !proven) {
+    unverified.push('Agent attestation present but deterministic verification did not pass; status is not proven.');
+  }
+  const stopReason: RemediationReport['stopReason'] = proven
+    ? 'proven'
+    : (attested && !proven ? 'unsafe_attested' : (input.changedFiles.length === 0 ? 'no_changes' : (input.rounds.length > 0 ? 'gates_failed' : 'max_rounds')));
+  const needsHumanReview = !proven;
+  if (needsHumanReview) {
+    unverified.push(`Human review required (stopReason=${stopReason}).`);
+  }
   return {
     proven,
+    attested,
+    needsHumanReview,
+    stopReason,
     rounds: [...input.rounds],
     changedFiles: [...input.changedFiles],
     integrity: input.integrity,
     proof,
-    unverified: deriveUnverified({
-      proof,
-      changedFiles: input.changedFiles,
-      hadTypecheck: input.hadTypecheck === true,
-      ranLiveIntegration: input.ranLiveIntegration === true,
-    }),
+    unverified,
+    agentProof,
+    proofMode,
   };
 }
 
@@ -115,6 +163,12 @@ export function formatReport(report: RemediationReport): string {
     for (const gate of report.proof.gates) {
       lines.push(`${gate.passed ? 'PASS' : 'FAIL'} ${gate.name}: ${gate.detail}`);
     }
+  }
+  lines.push(`Proof mode: ${report.proofMode}`);
+  lines.push(`Attested by agent: ${report.attested ? 'yes' : 'no'}`);
+  lines.push(`Needs human review: ${report.needsHumanReview ? 'yes' : 'no'} (${report.stopReason})`);
+  if (report.agentProof) {
+    lines.push(`Agent self-proof: ${report.agentProof.claimed ? (report.agentProof.passed ? 'claimed pass' : 'claimed fail') : 'not provided'}`);
   }
   lines.push('Unverified / caveats:');
   for (const item of report.unverified) lines.push(`  - ${item}`);

@@ -9,6 +9,7 @@
   "scripts": {
     "init": "node src/cli.ts init",
     "scan": "node src/cli.ts",
+    "endpoints": "node src/cli.ts endpoints",
     "observe": "node src/observe.ts",
     "contract": "node src/contract.ts",
     "audit": "node src/audit.ts",
@@ -18,7 +19,14 @@
     "pr": "node src/pr.ts",
     "runner": "node src/runner.ts",
     "test": "node --test test/",
-    "web": "node src/web/server.ts"
+    "test:discovery": "node --test --experimental-strip-types test/discovery-fixtures.test.ts",
+    "demo": "node --experimental-strip-types src/demo.ts",
+    "fix:llm": "node --experimental-strip-types src/cli-llm.ts",
+    "web": "node src/web/server.ts",
+    "run": "node src/run.ts",
+    "agentic": "node src/agentic.ts",
+    "investigate": "node src/investigate.ts",
+    "ingest": "node src/ingest.ts"
   },
   "engines": {
     "node": ">=24.0.0"

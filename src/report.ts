@@ -10,6 +10,7 @@ const PATTERN_LABELS: Record<Pattern, string> = {
   'streaming': 'Streaming',
   'env-var': 'Env var',
   'spec-file': 'Spec file',
+  'route': 'API route',
 };
 
 export function toMarkdown(inventory: Inventory): string {

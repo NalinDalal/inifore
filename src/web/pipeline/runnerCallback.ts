@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Database, JobRow, RemediationRow } from '../db.ts';
-import { nowIso } from '../db.ts';
+import { newId, nowIso } from '../db.ts';
 import { isExpired } from '../../runner/protocol.ts';
 import type { RunnerResult } from '../../runner/protocol.ts';
 
@@ -78,6 +78,7 @@ export function applyRunnerResult(db: Database, job: JobRow, result: RunnerResul
     finishedAt,
   });
 
+  const changedFiles = result.changedFiles.length > 0 ? result.changedFiles : (result.files ?? []).map((f) => f.path);
   db.prepare(`
     UPDATE remediations SET status = ?, report = ?, diff = ?, changed_files = ?, error = ?,
       run_meta = ?, finished_at = ?
@@ -86,12 +87,26 @@ export function applyRunnerResult(db: Database, job: JobRow, result: RunnerResul
     status,
     report === null ? null : JSON.stringify(report),
     result.patch,
-    JSON.stringify(result.changedFiles),
+    JSON.stringify(changedFiles),
     error,
     runMeta,
     finishedAt,
     String(row.id),
   );
+
+  // If runner created a PR, record it for the UI.
+  if (result.prUrl) {
+    const existing = db.prepare('SELECT id FROM pull_requests WHERE remediation_id = ?').get(String(row.id));
+    if (!existing) {
+      const prId = newId('pr');
+      const numberMatch = /\/pull\/(\d+)(?:$|[/?#])/.exec(result.prUrl);
+      const prNumber = numberMatch ? Number.parseInt(numberMatch[1], 10) : null;
+      db.prepare(`
+        INSERT INTO pull_requests (id, remediation_id, repo_id, user_id, status, url, number, branch, title, state, error, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'created', ?, ?, ?, ?, 'open', NULL, ?, ?)
+      `).run(prId, String(row.id), String(row.repo_id), String(row.user_id), result.prUrl, prNumber, result.branch, 'DriftLock remediation', nowIso(), nowIso());
+    }
+  }
 
   return { remediationId: String(row.id), status, proven };
 }

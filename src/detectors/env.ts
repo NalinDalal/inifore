@@ -8,7 +8,9 @@ const READS: { re: RegExp; label: string }[] = [
   { re: /\bimport\.meta\.env\.([A-Za-z0-9_]+)/g, label: 'import.meta.env' },
   { re: /\bDeno\.env\.get\(\s*['"]([^'"]+)['"]\s*\)/g, label: 'Deno.env' },
   { re: /\bos\.environ(?:\.get)?\(\s*['"]([A-Za-z0-9_]+)['"]\s*\)/g, label: 'os.environ' },
-  { re: /\bgetenv\(\s*['"]([A-Za-z0-9_]+)['"]\s*\)/g, label: 'getenv' },
+  { re: /\bos\.environ\[\s*['"]([A-Za-z0-9_]+)['"]\s*\]/g, label: 'os.environ' },
+  { re: /\b(?:os\.)?getenv\(\s*['"]([A-Za-z0-9_]+)['"]\s*\)/gi, label: 'getenv' },
+  { re: /\bos\.Getenv\(\s*['"]([A-Za-z0-9_]+)['"]\s*\)/g, label: 'os.Getenv' },
 ];
 
 const CREDENTIAL = /KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL|AUTH/i;
@@ -32,6 +34,7 @@ export function detectEnv(files: readonly SourceFile[]): Finding[] {
             target: name,
             detail: classify(name, label),
             provider: matchText(name),
+            confidence: 'probable',
           }));
         }
       }

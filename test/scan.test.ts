@@ -79,7 +79,9 @@ test('scan surfaces unknown API hosts and SDK packages as unrecognized providers
     assert.equal(pkg.findings.length, 2, 'manifest dependency plus import site');
 
     assert.equal(byName.has('lodash'), false, 'ordinary dependencies stay out');
-    assert.equal(byName.has('@acme/unused-sdk'), false, 'unused API-ish dependencies are not reported');
+    const unused = byName.get('@acme/unused-sdk');
+    assert.ok(unused, 'unused API-ish dependency is surfaced (no silent miss)');
+    assert.equal(unused.recognized, false);
     assert.equal(byName.has('localhost'), false);
     assert.equal(byName.has('10.0.0.5'), false);
 

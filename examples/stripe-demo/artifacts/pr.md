@@ -1,24 +1,34 @@
-## Summary
+## What changed upstream
 
-Automated remediation prepared by Inifore. This PR is proposed only after independent verification gates passed.
+- Source: `unknown`
+- Detection: API drift detected
 
-- Base: `dc873aed74abb4bd65abe3bd80aaedade4f6268c`
+## How it affects you
+
+- Affected/changed file: `src/invoice.mjs`
+- Affected/changed file: `test/invoice.test.mjs`
+
+## What this patch does
+
+- Updates 2 file(s) to match the changed contract.
+- Changed: `src/invoice.mjs`
+- Changed: `test/invoice.test.mjs`
+- Regression tests added: `test/invoice.test.mjs: formatAmount handles object shape amount_paid`, `test/invoice.test.mjs: firstInvoiceLine renders object shape amount_paid`
+
+## Verification (run by DriftLock, not the agent)
+
+- Base: `0aa5428b659eeda742b73b80c9a93c7d72d42134`
 - Proven: yes
 - Rounds: 1
-
-## Changed files
-- `src/invoice.mjs`
-- `test/invoice.test.mjs`
-
-## Verification
-- PASS **red**: base dc873aed74abb4bd65abe3bd80aaedade4f6268c: tests failed (exit 1) as required
+- PASS **red**: base 0aa5428b659eeda742b73b80c9a93c7d72d42134: tests failed (exit 1) as required
 - PASS **green**: fixed code: tests passed (exit 0)
 - PASS **conformance**: every read under an impacted path exists in the new spec
 
 ## Test integrity
 - Preserved: yes
 - Added tests:
-  - test/invoice.test.mjs: firstInvoiceLine reads amount from money object
+  - test/invoice.test.mjs: formatAmount handles object shape amount_paid
+  - test/invoice.test.mjs: firstInvoiceLine renders object shape amount_paid
 
 ## Unverified / caveats
 - No live API integration was executed; verification used the spec diff, captured contracts, and the local test suite only.

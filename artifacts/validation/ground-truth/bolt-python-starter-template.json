@@ -1,0 +1,41 @@
+{
+  "repository": "bolt-python-starter-template",
+  "scope": "full repository (manual review of manifests and source)",
+  "expected": [
+    {
+      "provider": "Slack",
+      "type": "sdk",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line": 6,
+          "reason": "dependency declares slack-bolt SDK"
+        },
+        {
+          "file": "app.py",
+          "line": 4,
+          "reason": "imports Slack Bolt App"
+        }
+      ]
+    },
+    {
+      "provider": "Slack",
+      "type": "env-var",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "app.py",
+          "line": 12,
+          "reason": "reads SLACK_BOT_TOKEN from environment"
+        },
+        {
+          "file": "app.py",
+          "line": 19,
+          "reason": "reads SLACK_APP_TOKEN from environment"
+        }
+      ]
+    }
+  ],
+  "notes": "Small Slack Bolt starter. Slack is the only third-party API integration."
+}

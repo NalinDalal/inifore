@@ -26,7 +26,8 @@ test('investigation packet includes cited evidence and decision path', () => {
   assert.equal(packet.event.id, EVENT.id);
   assert.equal(packet.decisionPath, '/tmp/decision.json');
   assert.ok(packet.instructions.some((line) => line.includes('Do not invent that an API changed')));
-  assert.ok(packet.instructions.some((line) => line.includes('Only affected means remediation should run')));
+  assert.ok(packet.instructions.some((line) => line.includes('Affected means a code change is warranted now')));
+  assert.ok(packet.instructions.some((line) => line.includes('new-feature')));
 });
 
 test('parse/normalize decision: only affected remediates', () => {

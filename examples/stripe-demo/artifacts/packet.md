@@ -4,7 +4,7 @@ This packet is the deterministic evidence for one verified API drift. Your job i
 
 ## Context
 - Repo: /tmp/driftlock-stripe-demo/repo
-- Generated: 2026-12-19T16:42:40.305Z
+- Generated: 2026-12-27T10:05:06.463Z
 - Test command: `node --test test/invoice.test.mjs`
 
 ## Mission

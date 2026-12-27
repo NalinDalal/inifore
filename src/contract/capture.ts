@@ -3,7 +3,7 @@ import { matchPackage, matchText, matchUrl } from '../providers.ts';
 import type { Contract, FieldExpectation } from './types.ts';
 
 const BINDING =
-  /\b(?:const|let|var)\s+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))(?:\s*:\s*[^=;]+)?\s*=\s*\(?\s*await\s+([^;]+);/;
+  /\b(?:const|let|var)\s+(?:\{([^}]*)\}|([A-Za-z_$][\w$]*))(?:\s*:\s*[^=;]+)?\s*=\s*\(?\s*await\s+([^;]+);?/;
 const PY_BINDING =
   /^\s*([A-Za-z_]\w*)\s*=\s*(?:await\s+)?(?:[A-Za-z_]\w*\.)+json\(\)/;
 const PY_TOKEN = /\.\s*([A-Za-z_]\w*)|\[\s*['"]([^'"]+)['"]\s*\]|\[\s*(\d+)\s*\]/g;
@@ -106,6 +106,19 @@ function readBindings(file: SourceFile, sdkNames: readonly string[]): Binding[] 
         out.push({ name, line: number, fields: [], hadDestructure: false });
       }
       return;
+    }
+
+    // Stripe/webhook-style: const obj = event.data.object (no await). Only when provider context exists.
+    const simple = line.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;]+);?/);
+    if (simple) {
+      const name = simple[1];
+      const rhs = simple[2];
+      const looksLikePayload = /\.data\.object\b|\bevent\.data\b|\bpayload\.data\b|\bbody\.data\b/.test(rhs)
+        || (sdkNames.length > 0 && /\b(?:event|payload|body|message|notification)\b/.test(rhs) && /\.object\b/.test(rhs));
+      if (name && looksLikePayload && sdkNames.length > 0) {
+        out.push({ name, line: number, fields: [], hadDestructure: false });
+        return;
+      }
     }
 
     const fromBinding = line.match(FROM_BINDING);

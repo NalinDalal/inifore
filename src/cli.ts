@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { initRepo } from './init.ts';
@@ -15,6 +16,45 @@ interface ScanArgs {
   baseline: boolean;
   watchUrls: string[];
 }
+
+const USAGE = `inifore - drift-aware API change harness
+
+Usage:
+  inifore [scan] <repo> [--out .driftlock] [--skip a,b] [--quiet]
+  inifore endpoints <repo> [--query <text>] [--json] [--out .driftlock] [--inventory]
+  inifore init <repo> [--out .driftlock] [--baseline] [--watch <url>]
+  inifore observe <repo> --watch=<spec> --baseline <file> [--out .driftlock]
+  inifore contract <repo> [--out .driftlock]
+  inifore brief <repo> --watch=<spec> --baseline <file> [--out .driftlock]
+  inifore prove <repo> --watch=<spec> --baseline <file> --base <rev> --test "npm test"
+  inifore fix <repo> --watch=<spec> --baseline <file> --agent "<cmd>" --test "npm test" --base <rev>
+  inifore run <repo> --watch=<spec> --baseline <file> [--agent "<cmd>" --test "npm test" --base <rev>]
+  inifore pr <repo> --base <rev> [--create]
+  inifore audit <repo>
+  inifore agentic --events <file> --repos <file> [--agent "<cmd>" --remediate --test "npm test"]
+  inifore runner run-job --job <file|-> [--workdir <dir>]
+  inifore demo [--scenario success|failure] [--out artifacts/demo]
+  inifore web
+
+MVP loop: init/scan -> observe drift -> brief -> fix (agent + proof) -> pr.`;
+
+const SCRIPT_COMMANDS: Record<string, string> = {
+  observe: './observe.ts',
+  contract: './contract.ts',
+  audit: './audit.ts',
+  brief: './brief.ts',
+  prove: './prove.ts',
+  fix: './fix.ts',
+  pr: './pr.ts',
+  runner: './runner.ts',
+  agentic: './agentic.ts',
+  ingest: './ingest.ts',
+  investigate: './investigate.ts',
+  endpoints: './endpoints.ts',
+  web: './web/server.ts',
+  run: './run.ts',
+  demo: './demo.ts',
+};
 
 function parseFlags(argv: readonly string[]): ScanArgs {
   let repoArg: string | null = null;
@@ -129,8 +169,24 @@ function printInit(result: InitResult, quiet: boolean): void {
   }
 }
 
+function runScript(scriptRel: string, argv: readonly string[]): Promise<number> {
+  const script = resolve(import.meta.dirname, scriptRel);
+  return new Promise((resolveCode) => {
+    const child = spawn(process.execPath, [script, ...argv], { stdio: 'inherit' });
+    child.on('error', (error) => {
+      console.error(error.message);
+      resolveCode(1);
+    });
+    child.on('close', (code) => resolveCode(code ?? 1));
+  });
+}
+
 async function main(argv: readonly string[]): Promise<number> {
   const first = argv[0];
+  if (first === '--help' || first === '-h' || first === 'help') {
+    console.log(USAGE);
+    return 0;
+  }
   if (first === 'init' || first === 'install') {
     try {
       return await runInit(parseFlags(argv.slice(1)));
@@ -140,6 +196,11 @@ async function main(argv: readonly string[]): Promise<number> {
     }
   }
   if (first === 'scan') return runScan(parseFlags(argv.slice(1)));
+
+  const script = first ? SCRIPT_COMMANDS[first] : undefined;
+  if (script) return runScript(script, argv.slice(1));
+
+  // default: scan (backward compat)
   return runScan(parseFlags(argv));
 }
 

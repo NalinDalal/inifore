@@ -104,6 +104,22 @@ export function renderRepos(input: ReposInput): string {
   </div>`;
 }
 
+export interface EndpointSearchResult {
+  provider: string | null;
+  target: string | null;
+  pattern: string;
+  file: string;
+  line: number;
+  snippet: string;
+  detail: string;
+}
+
+export interface EndpointSearch {
+  q: string;
+  total: number;
+  results: EndpointSearchResult[];
+}
+
 export interface RepoDetailInput {
   repo: RepoSummary;
   sources: RepoSourceRow[];
@@ -113,6 +129,7 @@ export interface RepoDetailInput {
   agentConfigured: boolean;
   githubReady: boolean;
   discovery?: Record<string, unknown> | null;
+  endpointSearch?: EndpointSearch;
 }
 
 export function renderRepoDetail(input: RepoDetailInput): string {
@@ -160,6 +177,20 @@ export function renderRepoDetail(input: RepoDetailInput): string {
         </div>
       </section>
       <section class="panel">
+        <div class="panel-head"><h2>Endpoints</h2><span class="tiny muted">Search scanned API usage</span></div>
+        <div class="panel-body">
+          <form method="get" action="/repos/${escapeHtml(input.repo.repo.id)}" class="form-grid" style="width:100%;align-items:end">
+            <div class="form-row" style="margin:0;flex:1">
+              <label for="endpoint-q">Search endpoints</label>
+              <input id="endpoint-q" type="text" name="q" value="${escapeHtml(input.endpointSearch?.q ?? '')}" placeholder="provider, URL, route, file..." autocomplete="off">
+              <span class="hint">Matches target, provider, file, pattern, and snippet from the repo inventory.</span>
+            </div>
+            <div><button class="btn" type="submit">Search</button>${input.endpointSearch ? ` <a class="btn btn-ghost" href="/repos/${escapeHtml(input.repo.repo.id)}">Clear</a>` : ''}</div>
+          </form>
+        </div>
+        ${renderEndpointSearch(input.endpointSearch, input.repo.repo.id)}
+      </section>
+      <section class="panel">
         <div class="panel-head"><h2>Recent changes</h2><a class="small" href="/changes?filter=all">All changes</a></div>
         ${input.changes}
       </section>
@@ -192,6 +223,30 @@ export function renderRepoDetail(input: RepoDetailInput): string {
       ${renderRepoConfig(input)}
     </div>
   </div>`;
+}
+
+function renderEndpointSearch(search: EndpointSearch | undefined, repoId: string): string {
+  if (!search) {
+    return `<div class="panel-foot small muted">Enter a query to find scanned endpoints (target/URL, provider, file, pattern).</div>`;
+  }
+  if (search.results.length === 0) {
+    return `<div class="panel-foot small muted">No endpoints matched <span class="mono">${escapeHtml(search.q)}</span>. Try a provider name, URL fragment, or file path.</div>`;
+  }
+  const rows = search.results.map((r) => {
+    const target = r.target ?? '(unknown target)';
+    const provider = r.provider ?? 'unresolved';
+    return `<tr>
+      <td><div class="primary mono small">${escapeHtml(target)}</div><div class="secondary tiny">${escapeHtml(r.detail)}</div></td>
+      <td>${escapeHtml(provider)}</td>
+      <td>${badge(r.pattern, 'neutral')}</td>
+      <td class="mono tiny">${escapeHtml(r.file)}:${r.line}</td>
+    </tr>`;
+  }).join('');
+  const cap = search.total > search.results.length ? `<div class="panel-foot small muted">Showing ${search.results.length} of ${search.total} matches. Refine the query to narrow results.</div>` : '';
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>Endpoint / target</th><th>Provider</th><th>Pattern</th><th>Location</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>${cap}`;
 }
 
 function csrfInput(csrf: string): string {

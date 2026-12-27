@@ -332,7 +332,7 @@ export async function openDraftPullRequest(input: {
       head: input.branch,
       base: input.baseBranch,
       body: input.body,
-      draft: true,
+      draft: false,
     }),
   }, fetchImpl);
   if (!isRecord(pr) || typeof pr.html_url !== 'string' || typeof pr.number !== 'number') {
@@ -372,11 +372,16 @@ export interface PrContext {
   endpoint: string;
   summary: string;
   repoName: string;
+  drift?: { kind: string; category: string; path: string; before: string | null; after: string | null; detail: string }[];
+  impacts?: string[];
 }
 
 /** The PR body mirrors the gates. It never claims more than the evidence proves. */
 export function composePullRequestBody(report: RemediationReport, context: PrContext): { title: string; body: string } {
-  const title = `fix: handle ${context.provider} API change (${context.endpoint})`;
+  const hasBreaking = (context.drift ?? []).some((d) => d.kind === 'breaking');
+  const title = hasBreaking
+    ? `fix: handle ${context.provider} API change (${context.endpoint})`
+    : `chore: adopt ${context.provider} API update (${context.endpoint})`;
   const lines: string[] = [
     '## What changed upstream',
     '',
@@ -384,15 +389,36 @@ export function composePullRequestBody(report: RemediationReport, context: PrCon
     `- Contract: \`${context.endpoint}\``,
     `- Detection: ${context.summary}`,
     '',
-    '## What this patch does',
-    '',
-    'Updates the impacted call sites and adds a regression test so the old behaviour is caught.',
-    '',
-    '## Changed files',
-    '',
   ];
-  for (const file of report.changedFiles.filter((file) => !file.startsWith('.driftlock/'))) {
-    lines.push(`- \`${file}\``);
+  const drift = context.drift ?? [];
+  if (drift.length > 0) {
+    lines.push('### Changes (before → after)', '');
+    for (const d of drift.slice(0, 30)) {
+      const before = d.before ?? '(none)';
+      const after = d.after ?? '(none)';
+      lines.push(`- **${d.kind}** [${d.category}] \`${d.path}\`: ${before} → ${after}${d.detail ? ` — ${d.detail}` : ''}`);
+    }
+    if (drift.length > 30) lines.push(`- …and ${drift.length - 30} more`);
+    lines.push('');
+  }
+  lines.push('## How it affects you', '');
+  const impacts = context.impacts ?? [];
+  if (impacts.length > 0) {
+    for (const impact of impacts.slice(0, 30)) lines.push(`- ${impact}`);
+    if (impacts.length > 30) lines.push(`- …and ${impacts.length - 30} more`);
+  } else {
+    lines.push('- Impacted code locations were not attached to this PR context (see changed files and report).');
+  }
+  lines.push('', hasBreaking ? '## What this patch does' : '## What this patch does (adoption)', '');
+  const changed = report.changedFiles.filter((file) => !file.startsWith('.driftlock/'));
+  if (changed.length > 0) {
+    lines.push(`- Updates ${changed.length} file(s) to match the changed contract and keep behavior verified.`);
+    for (const file of changed) lines.push(`- Changed: \`${file}\``);
+  } else {
+    lines.push('- No non-artifact file changes were recorded.');
+  }
+  if (report.integrity.addedTitles.length > 0) {
+    lines.push(`- Adds/updates regression tests: ${report.integrity.addedTitles.map((t) => `\`${t}\``).join(', ')}`);
   }
   lines.push('', '## Verification (run by DriftLock, not the agent)', '');
   if (report.proof) {
@@ -410,7 +436,7 @@ export function composePullRequestBody(report: RemediationReport, context: PrCon
   lines.push('', '## Not verified', '');
   for (const item of report.unverified) lines.push(`- ${item}`);
   lines.push('', '## Review', '');
-  lines.push('- This is a draft. A human must review the diff and evidence before merging.');
+  lines.push('- Human review is required before merging. Do not auto-merge.');
   lines.push(`- Prepared by DriftLock for \`${context.repoName}\`. DriftLock never merges or deploys.`);
   return { title, body: `${lines.join('\n')}\n` };
 }

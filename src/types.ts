@@ -8,7 +8,11 @@ export type Pattern =
   | 'webhook'
   | 'streaming'
   | 'env-var'
-  | 'spec-file';
+  | 'spec-file'
+  | 'route';
+
+export type Confidence = 'definite' | 'probable' | 'unresolved';
+export type Direction = 'outbound' | 'inbound' | 'unknown';
 
 export interface Finding {
   pattern: Pattern;
@@ -22,6 +26,10 @@ export interface Finding {
   /** URL, package name, route, or env var name. */
   target: string | null;
   detail: string;
+  /** How certain the finding is: definite usage, probable signal, or unresolved dynamic. */
+  confidence: Confidence;
+  /** Whether the integration is outbound, inbound, or unknown. */
+  direction: Direction;
 }
 
 export interface SourceFile {
@@ -46,6 +54,33 @@ export interface RepoState {
   branch: string | null;
 }
 
+export interface IntegrationEvidence {
+  file: string;
+  line: number;
+  pattern: Pattern;
+  detail: string;
+  snippet: string;
+  confidence: Confidence;
+}
+
+export interface NormalizedIntegration {
+  id: string;
+  provider: string;
+  recognized: boolean;
+  host: string | null;
+  type: Pattern;
+  direction: Direction;
+  target: string | null;
+  method: string | null;
+  path: string | null;
+  packageName: string | null;
+  version: string | null;
+  confidence: Confidence;
+  confidenceReason: string;
+  unresolvedReason: string | null;
+  evidence: IntegrationEvidence[];
+}
+
 export interface Inventory {
   repo: string;
   scannedAt: string;
@@ -54,6 +89,7 @@ export interface Inventory {
   providers: ProviderUsage[];
   findings: Finding[];
   counts: Record<string, number>;
+  integrations?: NormalizedIntegration[];
 }
 
 export interface ScanOptions {

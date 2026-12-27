@@ -30,8 +30,10 @@ function parseFixArgs(argv: readonly string[]): FixArgs {
   const base = takeFlag(agent.rest, 'base');
   const test = takeFlag(base.rest, 'test');
   const rounds = takeFlag(test.rest, 'max-rounds');
-  const common = parseObserveArgs(rounds.rest);
+  const proofMode = takeFlag(rounds.rest, 'proof-mode');
+  const common = parseObserveArgs(proofMode.rest);
   const maxRounds = rounds.value ? Number.parseInt(rounds.value, 10) : 3;
+  const trustAgentProof = argv.includes('--trust-agent-proof') || proofMode.value === 'agent_attested_unsafe';
   return {
     ...common,
     agent: agent.value,
@@ -40,6 +42,8 @@ function parseFixArgs(argv: readonly string[]): FixArgs {
     maxRounds: Number.isFinite(maxRounds) && maxRounds > 0 ? maxRounds : 3,
     allowDirty: argv.includes('--allow-dirty'),
     prepareOnly: argv.includes('--prepare'),
+    trustAgentProof,
+    proofMode: (proofMode.value === 'agent_driven' || proofMode.value === 'agent_attested_unsafe') ? proofMode.value : (trustAgentProof ? 'agent_attested_unsafe' : 'deterministic'),
   };
 }
 

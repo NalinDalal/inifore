@@ -6,7 +6,7 @@ import type { WatchSource } from './observer/types.ts';
 import { dedupeSources, parseWatchFile } from './observer/sources.ts';
 import { sourcesFromProviders } from './observer/sources.ts';
 export { openDatabase } from './web/db.ts';
-import type { ProviderUsage } from './types.ts';
+import type { Inventory, ProviderUsage } from './types.ts';
 
 /** Reads a file, null when absent or unreadable. */
 export async function readIfPresent(path: string): Promise<string | null> {
@@ -108,5 +108,26 @@ function isProviderUsage(value: unknown): value is ProviderUsage {
   if (typeof value !== 'object' || value === null) return false;
   if (!('name' in value) || typeof value.name !== 'string') return false;
   if (!('findings' in value) || !Array.isArray(value.findings)) return false;
+  return true;
+}
+
+/** Loads `.driftlock/inventory.json`, null when absent or malformed. */
+export async function loadInventory(repo: string): Promise<Inventory | null> {
+  const text = await readIfPresent(join(repo, '.driftlock', 'inventory.json'));
+  if (!text) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!isInventory(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function isInventory(value: unknown): value is Inventory {
+  if (typeof value !== 'object' || value === null) return false;
+  if (!('findings' in value) || !Array.isArray(value.findings)) return false;
+  if (!('providers' in value) || !Array.isArray(value.providers)) return false;
+  if (!('repo' in value) || typeof value.repo !== 'string') return false;
   return true;
 }

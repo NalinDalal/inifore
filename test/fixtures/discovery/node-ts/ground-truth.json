@@ -1,0 +1,13 @@
+{
+  "name": "node-ts",
+  "expected": [
+    { "provider": "Stripe", "type": "sdk", "targetIncludes": "stripe", "confidence": "definite" },
+    { "provider": "GitHub", "type": "direct-http", "targetIncludes": "api.github.com", "confidence": "definite" },
+    { "provider": "api.partnerco.test", "type": "direct-http", "targetIncludes": "partnerco.test", "confidence": "probable" },
+    { "provider": "Stripe", "type": "env-var", "targetIncludes": "STRIPE_API_KEY", "confidence": "probable" }
+  ],
+  "forbidden": [
+    { "targetIncludes": "localhost" },
+    { "provider": "axios" }
+  ]
+}

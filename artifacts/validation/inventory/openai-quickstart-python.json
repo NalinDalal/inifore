@@ -1,0 +1,1045 @@
+{
+  "repo": "/tmp/inifore-audit/repos/openai-quickstart-python",
+  "scannedAt": "2026-12-27T10:19:15.742Z",
+  "state": {
+    "head": "2180c788f6ac6abed41167d95b1daefa5dcee501",
+    "branch": "main",
+    "dirty": false
+  },
+  "filesScanned": 18,
+  "providers": [
+    {
+      "name": "OpenAI",
+      "recognized": true,
+      "changelog": "https://platform.openai.com/docs/changelog",
+      "spec": null,
+      "patterns": [
+        "sdk",
+        "env-var"
+      ],
+      "findings": [
+        {
+          "pattern": "sdk",
+          "file": "pyproject.toml",
+          "line": 9,
+          "snippet": "openai",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "provider SDK dependency",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "examples/assistant-basic/assistant.py",
+          "line": 1,
+          "snippet": "from openai import OpenAI",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "examples/assistant-basic/assistant.py",
+          "line": 2,
+          "snippet": "from openai.types.responses import ResponseInputParam",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "examples/assistant-flask/app.py",
+          "line": 6,
+          "snippet": "from openai import NotFoundError",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "examples/assistant-functions/functions.py",
+          "line": 3,
+          "snippet": "from openai import OpenAI, pydantic_responses_function_tool",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "examples/assistant-functions/functions.py",
+          "line": 4,
+          "snippet": "from openai.types.responses import ResponseInputParam",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "examples/chat-basic/app.py",
+          "line": 7,
+          "snippet": "from openai import OpenAIError",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 3,
+          "snippet": "Send your first request with the [OpenAI Python SDK](https://github.com/openai/openai-python), then try a multi-turn conversation, streaming, function calling,…",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 16,
+          "snippet": "On Windows, use `Copy-Item .env.example .env` in PowerShell. Set `OPENAI_API_KEY` in `.env` to your [API key](https://platform.openai.com/api-keys). Keep this …",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 18,
+          "snippet": "All four examples use [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) (`gpt-6.3-astra`) by default, matching the [OpenAI developer…",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 20,
+          "snippet": "For a lower-cost option, set `OPENAI_MODEL=gpt-6.2-sol` for everyday work or `OPENAI_MODEL=gpt-6-luna` for simple tasks. See the [model selection guide](https:…",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 29,
+          "snippet": "from openai import OpenAI",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "README.md",
+          "line": 64,
+          "snippet": "- The examples use `store=False` and resend the conversation on each turn. Longer chats use more input tokens. [API data controls](https://developers.openai.co…",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "src/quickstart/api.py",
+          "line": 6,
+          "snippet": "from openai import AuthenticationError, OpenAI, OpenAIError, RateLimitError",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "src/quickstart/api.py",
+          "line": 7,
+          "snippet": "from openai.types.responses import Response, ResponseInputParam",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "src/quickstart/cli.py",
+          "line": 3,
+          "snippet": "from openai import OpenAI, OpenAIError",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "src/quickstart/cli.py",
+          "line": 4,
+          "snippet": "from openai.types.responses import ResponseInputParam",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "src/quickstart/web.py",
+          "line": 10,
+          "snippet": "from openai import OpenAIError",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "src/quickstart/web.py",
+          "line": 11,
+          "snippet": "from openai.types import FileObject",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "src/quickstart/web.py",
+          "line": 12,
+          "snippet": "from openai.types.responses import ResponseInputParam",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "tests/conftest.py",
+          "line": 9,
+          "snippet": "from openai import OpenAI",
+          "provider": "OpenAI",
+          "target": "openai",
+          "detail": "SDK import site",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "env-var",
+          "file": ".env.example",
+          "line": 2,
+          "snippet": "OPENAI_API_KEY=",
+          "provider": "OpenAI",
+          "target": "OPENAI_API_KEY",
+          "detail": "configured API credential (OPENAI_API_KEY)",
+          "confidence": "probable",
+          "direction": "unknown"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "pattern": "direct-http",
+      "file": "src/quickstart/static/chat.js",
+      "line": 31,
+      "snippet": "const response = await fetch(path, options);",
+      "provider": null,
+      "target": null,
+      "detail": "fetch call, URL not a literal",
+      "confidence": "unresolved",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "pyproject.toml",
+      "line": 9,
+      "snippet": "openai",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "provider SDK dependency",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "examples/assistant-basic/assistant.py",
+      "line": 1,
+      "snippet": "from openai import OpenAI",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "examples/assistant-basic/assistant.py",
+      "line": 2,
+      "snippet": "from openai.types.responses import ResponseInputParam",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "examples/assistant-flask/app.py",
+      "line": 6,
+      "snippet": "from openai import NotFoundError",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "examples/assistant-functions/functions.py",
+      "line": 3,
+      "snippet": "from openai import OpenAI, pydantic_responses_function_tool",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "examples/assistant-functions/functions.py",
+      "line": 4,
+      "snippet": "from openai.types.responses import ResponseInputParam",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "examples/chat-basic/app.py",
+      "line": 7,
+      "snippet": "from openai import OpenAIError",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 3,
+      "snippet": "Send your first request with the [OpenAI Python SDK](https://github.com/openai/openai-python), then try a multi-turn conversation, streaming, function calling,…",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 16,
+      "snippet": "On Windows, use `Copy-Item .env.example .env` in PowerShell. Set `OPENAI_API_KEY` in `.env` to your [API key](https://platform.openai.com/api-keys). Keep this …",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 18,
+      "snippet": "All four examples use [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) (`gpt-6.3-astra`) by default, matching the [OpenAI developer…",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 20,
+      "snippet": "For a lower-cost option, set `OPENAI_MODEL=gpt-6.2-sol` for everyday work or `OPENAI_MODEL=gpt-6-luna` for simple tasks. See the [model selection guide](https:…",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 29,
+      "snippet": "from openai import OpenAI",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "README.md",
+      "line": 64,
+      "snippet": "- The examples use `store=False` and resend the conversation on each turn. Longer chats use more input tokens. [API data controls](https://developers.openai.co…",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "src/quickstart/api.py",
+      "line": 6,
+      "snippet": "from openai import AuthenticationError, OpenAI, OpenAIError, RateLimitError",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "src/quickstart/api.py",
+      "line": 7,
+      "snippet": "from openai.types.responses import Response, ResponseInputParam",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "src/quickstart/cli.py",
+      "line": 3,
+      "snippet": "from openai import OpenAI, OpenAIError",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "src/quickstart/cli.py",
+      "line": 4,
+      "snippet": "from openai.types.responses import ResponseInputParam",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "src/quickstart/web.py",
+      "line": 10,
+      "snippet": "from openai import OpenAIError",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "src/quickstart/web.py",
+      "line": 11,
+      "snippet": "from openai.types import FileObject",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "src/quickstart/web.py",
+      "line": 12,
+      "snippet": "from openai.types.responses import ResponseInputParam",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "tests/conftest.py",
+      "line": 9,
+      "snippet": "from openai import OpenAI",
+      "provider": "OpenAI",
+      "target": "openai",
+      "detail": "SDK import site",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "route",
+      "file": "examples/assistant-flask/app.py",
+      "line": 16,
+      "snippet": "@app.post(\"/upload\")",
+      "provider": null,
+      "target": "POST /upload",
+      "detail": "route handler",
+      "confidence": "definite",
+      "direction": "inbound"
+    },
+    {
+      "pattern": "route",
+      "file": "examples/assistant-flask/app.py",
+      "line": 41,
+      "snippet": "@app.get(\"/get_files\")",
+      "provider": null,
+      "target": "GET /get_files",
+      "detail": "route handler",
+      "confidence": "definite",
+      "direction": "inbound"
+    },
+    {
+      "pattern": "route",
+      "file": "examples/assistant-flask/app.py",
+      "line": 59,
+      "snippet": "@app.post(\"/delete_files\")",
+      "provider": null,
+      "target": "POST /delete_files",
+      "detail": "route handler",
+      "confidence": "definite",
+      "direction": "inbound"
+    },
+    {
+      "pattern": "route",
+      "file": "examples/assistant-flask/app.py",
+      "line": 80,
+      "snippet": "@app.post(\"/chat\")",
+      "provider": null,
+      "target": "POST /chat",
+      "detail": "route handler",
+      "confidence": "definite",
+      "direction": "inbound"
+    },
+    {
+      "pattern": "route",
+      "file": "examples/chat-basic/app.py",
+      "line": 52,
+      "snippet": "@app.post(\"/chat\")",
+      "provider": null,
+      "target": "POST /chat",
+      "detail": "route handler",
+      "confidence": "definite",
+      "direction": "inbound"
+    },
+    {
+      "pattern": "route",
+      "file": "src/quickstart/web.py",
+      "line": 106,
+      "snippet": "@app.get(\"/\")",
+      "provider": null,
+      "target": "GET /",
+      "detail": "route handler",
+      "confidence": "definite",
+      "direction": "inbound"
+    },
+    {
+      "pattern": "route",
+      "file": "src/quickstart/web.py",
+      "line": 119,
+      "snippet": "@app.get(\"/get_messages\")",
+      "provider": null,
+      "target": "GET /get_messages",
+      "detail": "route handler",
+      "confidence": "definite",
+      "direction": "inbound"
+    },
+    {
+      "pattern": "route",
+      "file": "src/quickstart/web.py",
+      "line": 126,
+      "snippet": "@app.post(\"/reset\")",
+      "provider": null,
+      "target": "POST /reset",
+      "detail": "route handler",
+      "confidence": "definite",
+      "direction": "inbound"
+    },
+    {
+      "pattern": "env-var",
+      "file": ".env.example",
+      "line": 2,
+      "snippet": "OPENAI_API_KEY=",
+      "provider": "OpenAI",
+      "target": "OPENAI_API_KEY",
+      "detail": "configured API credential (OPENAI_API_KEY)",
+      "confidence": "probable",
+      "direction": "unknown"
+    }
+  ],
+  "counts": {
+    "direct-http": 1,
+    "sdk": 21,
+    "route": 8,
+    "env-var": 1
+  },
+  "integrations": [
+    {
+      "id": "get-4ae5632ebdbf",
+      "provider": "GET /",
+      "recognized": false,
+      "host": null,
+      "type": "route",
+      "direction": "inbound",
+      "target": "GET /",
+      "method": "GET",
+      "path": "/",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "src/quickstart/web.py",
+          "line": 106,
+          "pattern": "route",
+          "detail": "route handler",
+          "snippet": "@app.get(\"/\")",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "get-get-files-aa57f3f72ae8",
+      "provider": "GET /get_files",
+      "recognized": false,
+      "host": null,
+      "type": "route",
+      "direction": "inbound",
+      "target": "GET /get_files",
+      "method": "GET",
+      "path": "/get_files",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "examples/assistant-flask/app.py",
+          "line": 41,
+          "pattern": "route",
+          "detail": "route handler",
+          "snippet": "@app.get(\"/get_files\")",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "get-get-messages-ac05c31b6650",
+      "provider": "GET /get_messages",
+      "recognized": false,
+      "host": null,
+      "type": "route",
+      "direction": "inbound",
+      "target": "GET /get_messages",
+      "method": "GET",
+      "path": "/get_messages",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "src/quickstart/web.py",
+          "line": 119,
+          "pattern": "route",
+          "detail": "route handler",
+          "snippet": "@app.get(\"/get_messages\")",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "openai-a7695f594cd1",
+      "provider": "OpenAI",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "OPENAI_API_KEY",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": ".env.example",
+          "line": 2,
+          "pattern": "env-var",
+          "detail": "configured API credential (OPENAI_API_KEY)",
+          "snippet": "OPENAI_API_KEY=",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "openai-b5489476476f",
+      "provider": "OpenAI",
+      "recognized": true,
+      "host": null,
+      "type": "sdk",
+      "direction": "outbound",
+      "target": "openai",
+      "method": null,
+      "path": null,
+      "packageName": "openai",
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "examples/assistant-basic/assistant.py",
+          "line": 1,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import OpenAI",
+          "confidence": "definite"
+        },
+        {
+          "file": "examples/assistant-basic/assistant.py",
+          "line": 2,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai.types.responses import ResponseInputParam",
+          "confidence": "definite"
+        },
+        {
+          "file": "examples/assistant-flask/app.py",
+          "line": 6,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import NotFoundError",
+          "confidence": "definite"
+        },
+        {
+          "file": "examples/assistant-functions/functions.py",
+          "line": 3,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import OpenAI, pydantic_responses_function_tool",
+          "confidence": "definite"
+        },
+        {
+          "file": "examples/assistant-functions/functions.py",
+          "line": 4,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai.types.responses import ResponseInputParam",
+          "confidence": "definite"
+        },
+        {
+          "file": "examples/chat-basic/app.py",
+          "line": 7,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import OpenAIError",
+          "confidence": "definite"
+        },
+        {
+          "file": "pyproject.toml",
+          "line": 9,
+          "pattern": "sdk",
+          "detail": "provider SDK dependency",
+          "snippet": "openai",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 16,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "On Windows, use `Copy-Item .env.example .env` in PowerShell. Set `OPENAI_API_KEY` in `.env` to your [API key](https://platform.openai.com/api-keys). Keep this …",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 18,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "All four examples use [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) (`gpt-6.3-astra`) by default, matching the [OpenAI developer…",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 20,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "For a lower-cost option, set `OPENAI_MODEL=gpt-6.2-sol` for everyday work or `OPENAI_MODEL=gpt-6-luna` for simple tasks. See the [model selection guide](https:…",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 29,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import OpenAI",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 3,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "Send your first request with the [OpenAI Python SDK](https://github.com/openai/openai-python), then try a multi-turn conversation, streaming, function calling,…",
+          "confidence": "definite"
+        },
+        {
+          "file": "README.md",
+          "line": 64,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "- The examples use `store=False` and resend the conversation on each turn. Longer chats use more input tokens. [API data controls](https://developers.openai.co…",
+          "confidence": "definite"
+        },
+        {
+          "file": "src/quickstart/api.py",
+          "line": 6,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import AuthenticationError, OpenAI, OpenAIError, RateLimitError",
+          "confidence": "definite"
+        },
+        {
+          "file": "src/quickstart/api.py",
+          "line": 7,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai.types.responses import Response, ResponseInputParam",
+          "confidence": "definite"
+        },
+        {
+          "file": "src/quickstart/cli.py",
+          "line": 3,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import OpenAI, OpenAIError",
+          "confidence": "definite"
+        },
+        {
+          "file": "src/quickstart/cli.py",
+          "line": 4,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai.types.responses import ResponseInputParam",
+          "confidence": "definite"
+        },
+        {
+          "file": "src/quickstart/web.py",
+          "line": 10,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import OpenAIError",
+          "confidence": "definite"
+        },
+        {
+          "file": "src/quickstart/web.py",
+          "line": 11,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai.types import FileObject",
+          "confidence": "definite"
+        },
+        {
+          "file": "src/quickstart/web.py",
+          "line": 12,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai.types.responses import ResponseInputParam",
+          "confidence": "definite"
+        },
+        {
+          "file": "tests/conftest.py",
+          "line": 9,
+          "pattern": "sdk",
+          "detail": "SDK import site",
+          "snippet": "from openai import OpenAI",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "post-chat-ac63ab4418e2",
+      "provider": "POST /chat",
+      "recognized": false,
+      "host": null,
+      "type": "route",
+      "direction": "inbound",
+      "target": "POST /chat",
+      "method": "POST",
+      "path": "/chat",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "examples/assistant-flask/app.py",
+          "line": 80,
+          "pattern": "route",
+          "detail": "route handler",
+          "snippet": "@app.post(\"/chat\")",
+          "confidence": "definite"
+        },
+        {
+          "file": "examples/chat-basic/app.py",
+          "line": 52,
+          "pattern": "route",
+          "detail": "route handler",
+          "snippet": "@app.post(\"/chat\")",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "post-delete-files-1d5ffcb4845e",
+      "provider": "POST /delete_files",
+      "recognized": false,
+      "host": null,
+      "type": "route",
+      "direction": "inbound",
+      "target": "POST /delete_files",
+      "method": "POST",
+      "path": "/delete_files",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "examples/assistant-flask/app.py",
+          "line": 59,
+          "pattern": "route",
+          "detail": "route handler",
+          "snippet": "@app.post(\"/delete_files\")",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "post-reset-8a0cf39b0aa2",
+      "provider": "POST /reset",
+      "recognized": false,
+      "host": null,
+      "type": "route",
+      "direction": "inbound",
+      "target": "POST /reset",
+      "method": "POST",
+      "path": "/reset",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "src/quickstart/web.py",
+          "line": 126,
+          "pattern": "route",
+          "detail": "route handler",
+          "snippet": "@app.post(\"/reset\")",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "post-upload-3fa74eb4df40",
+      "provider": "POST /upload",
+      "recognized": false,
+      "host": null,
+      "type": "route",
+      "direction": "inbound",
+      "target": "POST /upload",
+      "method": "POST",
+      "path": "/upload",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "examples/assistant-flask/app.py",
+          "line": 16,
+          "pattern": "route",
+          "detail": "route handler",
+          "snippet": "@app.post(\"/upload\")",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "unresolved-3a123f4c7d23",
+      "provider": "unresolved",
+      "recognized": false,
+      "host": null,
+      "type": "direct-http",
+      "direction": "outbound",
+      "target": null,
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "unresolved",
+      "confidenceReason": "dynamic or unresolved reference; manual review required",
+      "unresolvedReason": "dynamic_or_unresolved_target",
+      "evidence": [
+        {
+          "file": "src/quickstart/static/chat.js",
+          "line": 31,
+          "pattern": "direct-http",
+          "detail": "fetch call, URL not a literal",
+          "snippet": "const response = await fetch(path, options);",
+          "confidence": "unresolved"
+        }
+      ]
+    }
+  ]
+}

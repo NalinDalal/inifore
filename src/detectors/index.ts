@@ -6,3 +6,5 @@ export { detectStreaming } from './streaming.ts';
 export { detectRpc } from './rpc.ts';
 export { detectGenerated } from './generated.ts';
 export { detectEnv } from './env.ts';
+export { detectConfigSignals } from './configSignals.ts';
+export { detectRoutes } from './routes.ts';

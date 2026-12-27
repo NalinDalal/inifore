@@ -4,7 +4,8 @@ import { newId, nowIso } from '../db.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { capturePatch } from '../workspaces.ts';
+import { capturePatch, git } from '../workspaces.ts';
+import { writeFile } from 'node:fs/promises';
 import type { RemediationReport } from '../../agent/loop.ts';
 import { branchFor, composePullRequestBody, fetchPullState, openDraftPullRequest } from '../github.ts';
 import { installationToken, ensureWorkspace, readWorkspaceFile } from '../workspaces.ts';
@@ -40,8 +41,13 @@ function parseReport(text: string | null): RemediationReport | null {
       }
     }
   }
+  const agentProofRaw = isRecord(raw.agentProof) ? raw.agentProof : null;
+  const stopReason = raw.stopReason === 'proven' || raw.stopReason === 'max_rounds' || raw.stopReason === 'gates_failed' || raw.stopReason === 'no_changes' || raw.stopReason === 'unsafe_attested' ? raw.stopReason : (raw.proven ? 'proven' : 'gates_failed');
   return {
     proven: raw.proven,
+    attested: raw.attested === true || (agentProofRaw?.claimed === true && agentProofRaw?.passed === true),
+    needsHumanReview: raw.needsHumanReview === true || raw.proven !== true,
+    stopReason,
     rounds: [],
     changedFiles,
     integrity: {
@@ -55,6 +61,14 @@ function parseReport(text: string | null): RemediationReport | null {
     },
     proof: proof ? { proven: proof.proven === true, gates } : null,
     unverified,
+    agentProof: agentProofRaw ? {
+      claimed: agentProofRaw.claimed === true,
+      passed: agentProofRaw.passed === true,
+      testCommand: typeof agentProofRaw.testCommand === 'string' ? agentProofRaw.testCommand : null,
+      notes: Array.isArray(agentProofRaw.notes) ? agentProofRaw.notes.filter((i): i is string => typeof i === 'string') : [],
+      commands: Array.isArray(agentProofRaw.commands) ? agentProofRaw.commands.filter((i): i is string => typeof i === 'string') : [],
+    } : null,
+    proofMode: raw.proofMode === 'agent_driven' || raw.proofMode === 'agent_attested_unsafe' ? raw.proofMode : 'deterministic',
   };
 }
 
@@ -81,11 +95,35 @@ export async function createPullRequestForDrift(
 
   report(15, 'refreshing the repository workspace');
   const workspace = await ensureWorkspace(db, config, repo, false);
-  const files: { path: string; content: string }[] = [];
-  for (const path of remediationReport.changedFiles) {
-    if (path.startsWith('.driftlock/')) continue;
+  const changed = remediationReport.changedFiles.filter((file) => !file.startsWith('.driftlock/'));
+  // If the workspace doesn't contain the proven changes (e.g. runner executed remotely),
+  // apply the stored verified patch locally so we can open a PR from the control plane.
+  let missing = false;
+  for (const path of changed) {
     const content = await readWorkspaceFile(workspace, path);
-    if (content === null) throw new Error(`changed file is missing from the workspace: ${path}`);
+    if (content === null) {
+      // could be a deletion; only treat as missing when file existed in manifest as non-deleted
+      missing = true;
+      break;
+    }
+  }
+  if (missing && remediation.diff) {
+    const patchPath = join(workspace, '.driftlock', 'proven.patch');
+    await writeFile(patchPath, remediation.diff, 'utf8');
+    try {
+      await git(workspace, ['apply', '--whitespace=nowarn', patchPath]);
+    } catch (error) {
+      throw new Error(`cannot apply verified patch to workspace for PR creation: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const files: { path: string; content: string }[] = [];
+  for (const path of changed) {
+    const content = await readWorkspaceFile(workspace, path);
+    if (content === null) {
+      // If the verified change deleted the file, skip uploading content; PR creation path
+      // currently supports content updates only. Keep a clear error.
+      throw new Error(`changed file is missing from the workspace: ${path}`);
+    }
     files.push({ path, content });
   }
   if (files.length === 0) throw new Error('no changed source files to put in a pull request');
@@ -123,11 +161,27 @@ export async function createPullRequestForDrift(
   report(35, 'requesting a repository-scoped GitHub token');
   const token = await installationToken(db, config, repo.installation_id);
   const endpoint = endpointOf(event.drift[0]?.path ?? event.summary);
+  const investigation = db.prepare('SELECT decision_json FROM investigations WHERE drift_id = ? ORDER BY created_at DESC LIMIT 1').get(drift.id) as { decision_json?: string } | undefined;
+  let impactLines: string[] = [];
+  if (investigation?.decision_json) {
+    try {
+      const dec = JSON.parse(investigation.decision_json) as { impactedFiles?: unknown; citations?: unknown; summary?: unknown; classification?: unknown; confidence?: unknown };
+      const files = Array.isArray(dec.impactedFiles) ? dec.impactedFiles.filter((v): v is string => typeof v === 'string') : [];
+      const cites = Array.isArray(dec.citations) ? dec.citations.filter((v): v is string => typeof v === 'string') : [];
+      impactLines = [...files.map((f) => `Impacted: \`${f}\``), ...cites.map((c) => `Evidence: \`${c}\``)];
+      if (typeof dec.summary === 'string' && dec.summary) impactLines.unshift(`Investigation: ${dec.summary} (${String(dec.classification ?? 'unknown')}, ${String(dec.confidence ?? 'unknown')} confidence)`);
+    } catch { /* ignore */ }
+  }
+  if (impactLines.length === 0) {
+    impactLines = changed.map((f) => `Changed/affected file: \`${f}\``);
+  }
   const { title, body } = composePullRequestBody(remediationReport, {
     provider: event.provider,
     endpoint,
     summary: event.summary,
     repoName: repo.full_name,
+    drift: event.drift.map((d) => ({ kind: d.kind, category: d.category, path: d.path, before: d.before, after: d.after, detail: d.detail })),
+    impacts: impactLines,
   });
   const branch = `${branchFor(remediation.id, event.provider)}-${Date.now().toString(36).slice(-4)}`;
   const existing = db.prepare('SELECT * FROM pull_requests WHERE remediation_id = ?').get(remediation.id);

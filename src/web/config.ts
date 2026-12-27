@@ -32,6 +32,14 @@ export interface WebConfig {
   runnerUrl: string | null;
   /** `owner/repo` whose workflow handles jobs via repository_dispatch (GitHub/Blacksmith). */
   runnerGithubRepo: string | null;
+  /** Poll interval for auto-sync (ms). 0 disables scheduler. */
+  autoSyncMs: number;
+  /** When true, chain investigate/remediate/PR after detected changes. */
+  autopilot: boolean;
+  /** UNSAFE experimental mode: trust agent self-proof over deterministic gates. */
+  trustAgentProof: boolean;
+  /** Proof mode: deterministic (default), agent_driven, agent_attested_unsafe. */
+  proofMode: 'deterministic' | 'agent_driven' | 'agent_attested_unsafe';
   github: GithubConfig;
   production: boolean;
 }
@@ -81,6 +89,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     jobTimeoutMs: envInt(env, 'DRIFTLOCK_JOB_TIMEOUT_MS', 20 * 60 * 1000),
     runnerUrl: envString(env, 'DRIFTLOCK_RUNNER_URL'),
     runnerGithubRepo: envString(env, 'DRIFTLOCK_RUNNER_GITHUB_REPO'),
+    autoSyncMs: envInt(env, 'DRIFTLOCK_AUTO_SYNC_MS', 0),
+    autopilot: envBool(env, 'DRIFTLOCK_AUTOPILOT'),
+    trustAgentProof: envBool(env, 'DRIFTLOCK_TRUST_AGENT_PROOF'),
+    proofMode: ((): 'deterministic' | 'agent_driven' | 'agent_attested_unsafe' => {
+      const v = envString(env, 'DRIFTLOCK_PROOF_MODE');
+      if (v === 'agent_driven' || v === 'agent_attested_unsafe') return v;
+      return envBool(env, 'DRIFTLOCK_TRUST_AGENT_PROOF') ? 'agent_attested_unsafe' : 'deterministic';
+    })(),
     github: {
       appId: envString(env, 'GITHUB_APP_ID'),
       appSlug: envString(env, 'GITHUB_APP_SLUG'),

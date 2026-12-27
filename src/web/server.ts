@@ -5,6 +5,7 @@ import { openDatabase } from './db.ts';
 import { recoverInterruptedJobs, startWorker } from './jobs.ts';
 import { createApp } from './app.ts';
 import { createHandlers, reconcileStaleRuns } from './worker.ts';
+import { startScheduler } from './scheduler.ts';
 
 export async function startServer(): Promise<void> {
   const config = loadConfig();
@@ -23,16 +24,19 @@ export async function startServer(): Promise<void> {
       console.error(`[driftlock] job ${jobId} failed:`, error instanceof Error ? error.message : error);
     },
   });
+  const scheduler = startScheduler(db, config);
 
   const server = createServer(createApp({ db, config }));
   server.listen(config.port, config.host, () => {
     console.log(`[driftlock] listening on http://${config.host}:${config.port}`);
     console.log(`[driftlock] data directory: ${config.dataDir}`);
     console.log(`[driftlock] agent: ${config.agentCmd ?? 'not configured (investigation and remediation disabled)'}`);
+    console.log(`[driftlock] auto-sync: ${config.autoSyncMs > 0 ? `${config.autoSyncMs}ms` : 'disabled'} | autopilot: ${config.autopilot}`);
   });
 
   const shutdown = async (signal: string): Promise<void> => {
     console.log(`[driftlock] ${signal} received, stopping`);
+    scheduler.stop();
     await worker.stop();
     server.close(() => {
       db.close();

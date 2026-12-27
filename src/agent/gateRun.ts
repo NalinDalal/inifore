@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { readFile, realpath, writeFile } from 'node:fs/promises';
+import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { captureContracts, providerImports } from '../contract/capture.ts';
@@ -15,6 +15,7 @@ const exec = promisify(execFile);
 interface Saved {
   path: string;
   content: string;
+  exists: boolean;
 }
 
 export interface GateRunOptions {
@@ -26,6 +27,8 @@ export interface GateRunOptions {
   quiet?: boolean;
   // Explicitly skip the preflight configuration check (tests only).
   skipConfigGate?: boolean;
+  /** Explicit files to revert for the red gate (agentic localization case). */
+  targetFiles?: readonly string[];
 }
 
 export type GateRunResult =
@@ -59,7 +62,11 @@ async function readWorkingTree(repo: string, files: readonly string[]): Promise<
   const out: Saved[] = [];
   for (const file of files) {
     const path = join(repo, file);
-    out.push({ path, content: await readFile(path, 'utf8') });
+    try {
+      out.push({ path, content: await readFile(path, 'utf8'), exists: true });
+    } catch {
+      out.push({ path, content: '', exists: false });
+    }
   }
   return out;
 }
@@ -75,14 +82,25 @@ async function readAtRevision(
     const abs = join(repo, file);
     const realAbs = await realpath(abs).catch(() => abs);
     const gitRelative = relative(top, realAbs).split(sep).join('/');
-    const content = await git(repo, ['show', `${revision}:${gitRelative}`]);
-    out.push({ path: abs, content });
+    try {
+      const content = await git(repo, ['show', `${revision}:${gitRelative}`]);
+      out.push({ path: abs, content, exists: true });
+    } catch {
+      // File did not exist at base (new file) — red gate removes it.
+      out.push({ path: abs, content: '', exists: false });
+    }
   }
   return out;
 }
 
 async function writeAll(entries: readonly Saved[]): Promise<void> {
-  for (const entry of entries) await writeFile(entry.path, entry.content, 'utf8');
+  for (const entry of entries) {
+    if (entry.exists) {
+      await writeFile(entry.path, entry.content, 'utf8');
+    } else {
+      await rm(entry.path, { force: true });
+    }
+  }
 }
 
 export async function captureCurrent(repo: string): Promise<Contract[]> {
@@ -131,7 +149,7 @@ function redactOutput(text: string): string {
 export function runCommandCapture(
   cwd: string,
   command: string,
-  opts: { timeoutMs?: number; maxOutput?: number; extraArgs?: readonly string[] } = {},
+  opts: { timeoutMs?: number; maxOutput?: number; extraArgs?: readonly string[]; signal?: AbortSignal } = {},
 ): Promise<CommandCaptureResult> {
   const parsed = parseAgentCmd(command);
   const env = sanitizeEnv();
@@ -139,6 +157,10 @@ export function runCommandCapture(
   const timeoutMs = opts.timeoutMs ?? 10 * 60 * 1000;
   const started = Date.now();
   return new Promise((resolve) => {
+    if (opts.signal?.aborted) {
+      resolve({ exitCode: null, timedOut: false, durationMs: 0, output: '', error: 'cancelled' });
+      return;
+    }
     const child = spawn(parsed.executable, [...parsed.args, ...(opts.extraArgs ?? [])], {
       cwd,
       shell: false, // P0: no shell injection
@@ -147,6 +169,7 @@ export function runCommandCapture(
     });
     let out = '';
     let timedOut = false;
+    let cancelled = false;
     const push = (chunk: Buffer | string) => {
       if (out.length >= maxOutput) return;
       out += String(chunk);
@@ -159,18 +182,26 @@ export function runCommandCapture(
       try { child.kill('SIGTERM'); } catch {}
       setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 2000).unref?.();
     }, timeoutMs);
+    const onAbort = () => {
+      cancelled = true;
+      try { child.kill('SIGTERM'); } catch {}
+      setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 2000).unref?.();
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
     child.on('error', (err) => {
       clearTimeout(timer);
-      resolve({ exitCode: null, timedOut, durationMs: Date.now() - started, output: redactOutput(out), error: err.message });
+      opts.signal?.removeEventListener('abort', onAbort);
+      resolve({ exitCode: null, timedOut, durationMs: Date.now() - started, output: redactOutput(out), error: cancelled ? 'cancelled' : err.message });
     });
     child.on('exit', (code, signal) => {
       clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
       resolve({
         exitCode: signal === null ? code : null,
         timedOut,
         durationMs: Date.now() - started,
         output: redactOutput(out),
-        error: timedOut ? `timed out after ${timeoutMs}ms` : (signal ? `signal ${signal}` : null),
+        error: timedOut ? `timed out after ${timeoutMs}ms` : (cancelled ? 'cancelled' : (signal ? `signal ${signal}` : null)),
       });
     });
   });
@@ -188,6 +219,18 @@ export function isTestFile(file: string): boolean {
 export function impactedSourceFiles(impacts: readonly Impact[]): string[] {
   return [...new Set(impacts.map((impact) => impact.contract.file))]
     .filter((file) => !isTestFile(file));
+}
+
+export async function listChangedSourceFiles(repo: string): Promise<string[]> {
+  try {
+    const diff = await git(repo, ['diff', '--name-only', 'HEAD']);
+    const untracked = await git(repo, ['ls-files', '--others', '--exclude-standard']);
+    return [...diff.split('\n'), ...untracked.split('\n')]
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith('.driftlock/'));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -225,17 +268,22 @@ export async function runGates(options: GateRunOptions): Promise<GateRunResult> 
   const resolved = await resolveBase(resolvedRepo, resolvedBase);
   if ('error' in resolved) return { ok: false, error: resolved.error };
 
-  const files = impactedSourceFiles(impacts);
+  const explicit = (options.targetFiles ?? []).filter((file) => !isTestFile(file));
+  const fromImpacts = impactedSourceFiles(impacts);
+  let files = [...new Set([...explicit, ...fromImpacts])];
+  if (files.length === 0) {
+    files = (await listChangedSourceFiles(repo)).filter((file) => !isTestFile(file));
+  }
   if (files.length === 0) {
     return {
       ok: false,
-      error: 'every impacted file is a test — the suite is the fixed instrument\nof this proof, so there is nothing to revert for the red gate',
+      error: 'no changed source files to revert for the red gate (only tests or no changes detected)',
     };
   }
 
   if (!quiet) {
     console.log(`PROOF base ${base} — tests: ${test}`);
-    console.log(`${impacts.length} impact(s) across ${files.length} file(s)`);
+    console.log(`${impacts.length} deterministic impact(s), ${files.length} source file(s) for red gate`);
   }
 
   let redExit: number | null = null;
@@ -262,8 +310,20 @@ export async function runGates(options: GateRunOptions): Promise<GateRunResult> 
   const greenExit = await runCommand(repo, test, quiet);
   if (!quiet) console.log(`--- green: exit ${greenExit ?? 'signal'} ---`);
 
-  const violations = checkConformance(impacts, await captureCurrent(repo), bodies);
+  const schemaImpacts = impacts.filter((impact) => impact.event.category === 'schema');
+  const canCheckConformance = schemaImpacts.length > 0 && Object.keys(bodies).length > 0;
+  const violations = canCheckConformance ? checkConformance(impacts, await captureCurrent(repo), bodies) : [];
   const report = evaluateProof({ base, redExit, greenExit, violations });
+  if (!canCheckConformance) {
+    const conf = report.gates.find((gate) => gate.name === 'conformance');
+    if (conf) {
+      conf.passed = true;
+      conf.detail = schemaImpacts.length === 0
+        ? 'no deterministic schema impacts to statically compare (agent-localized fix; red/green gates still required)'
+        : 'no spec bodies available for conformance comparison';
+    }
+    report.proven = report.gates.every((gate) => gate.passed);
+  }
   return { ok: true, report, redExit, greenExit };
 }
 

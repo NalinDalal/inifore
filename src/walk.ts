@@ -32,21 +32,32 @@ const SKIP_FILES = new Set([
 
 const TEXT_EXTENSIONS = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte',
-  '.py', '.rb', '.go', '.rs', '.java', '.kt', '.php', '.cs', '.swift',
-  '.dart', '.graphql', '.gql', '.proto', '.json', '.yaml', '.yml',
-  '.env', '.md', '.tf', '.sh',
+  '.py', '.rb', '.go', '.rs', '.java', '.kt', '.kts', '.php', '.cs', '.swift',
+  '.dart', '.graphql', '.gql', '.proto', '.json', '.yaml', '.yml', '.toml',
+  '.env', '.md', '.tf', '.sh', '.xml', '.properties', '.conf', '.ini', '.cfg',
+  '.gradle', '.sql', '.hcl',
+]);
+
+const SPECIAL_TEXT_FILES = new Set([
+  'dockerfile', 'makefile', 'gemfile', 'rakefile', 'procfile',
+  'requirements.txt', 'pipfile', 'pipfile.lock', 'go.mod', 'go.sum',
+  'cargo.toml', 'cargo.lock', 'composer.json', 'composer.lock',
+  'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle',
 ]);
 
 const DEFAULT_MAX_BYTES = 512 * 1024;
 
 function isTextFile(path: string): boolean {
   const name = path.split(sep).pop() ?? path;
-  if (SKIP_FILES.has(name)) return false;
+  const lower = name.toLowerCase();
+  if (SKIP_FILES.has(lower) || SKIP_FILES.has(name)) return false;
   if (name === '.env' || name.startsWith('.env.')) return true;
+  if (SPECIAL_TEXT_FILES.has(lower)) return true;
   if (name.endsWith('.min.js') || name.endsWith('.map')) return false;
+  if (name.endsWith('.csproj') || name.endsWith('.fsproj') || name.endsWith('.vbproj')) return true;
   const dot = name.lastIndexOf('.');
   if (dot < 0) return false;
-  return TEXT_EXTENSIONS.has(name.slice(dot));
+  return TEXT_EXTENSIONS.has(name.slice(dot).toLowerCase());
 }
 
 /**
@@ -64,7 +75,7 @@ export async function walk(
   async function visit(dir: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name.startsWith('.') && entry.name !== '.env') continue;
+      if (entry.name.startsWith('.') && entry.name !== '.env' && !entry.name.startsWith('.env.')) continue;
       if (entry.isDirectory()) {
         if (skip.has(entry.name)) continue;
         await visit(join(dir, entry.name));

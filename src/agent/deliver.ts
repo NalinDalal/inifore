@@ -14,30 +14,47 @@ export function buildPrPackage(input: {
   report: RemediationReport;
   base: string;
   sourceId?: string | null;
+  summary?: string | null;
+  drift?: { kind: string; category: string; path: string; before: string | null; after: string | null; detail: string }[];
+  impacts?: string[];
 }): PrPackage {
   const firstFile = input.report.changedFiles.find((file) => !file.startsWith('.driftlock/')) ?? 'api-drift';
   const branch = `driftlock/${slug(firstFile)}-${Date.now().toString(36)}`;
   const title = `fix: remediate API drift (${slug(firstFile)})`;
+  const changed = input.report.changedFiles.filter((file) => !file.startsWith('.driftlock/'));
   const lines: string[] = [];
-  lines.push('## Summary');
+  lines.push('## What changed upstream');
   lines.push('');
-  lines.push('Automated remediation prepared by Inifore. This PR is proposed only after independent verification gates passed.');
+  lines.push(`- Source: \`${input.sourceId ?? 'unknown'}\``);
+  lines.push(`- Detection: ${input.summary ?? 'API drift detected'}`);
+  lines.push('');
+  const drift = input.drift ?? [];
+  if (drift.length > 0) {
+    lines.push('### Changes (before → after)', '');
+    for (const d of drift.slice(0, 30)) {
+      lines.push(`- **${d.kind}** [${d.category}] \`${d.path}\`: ${d.before ?? '(none)'} → ${d.after ?? '(none)'}${d.detail ? ` — ${d.detail}` : ''}`);
+    }
+    lines.push('');
+  }
+  lines.push('## How it affects you');
+  lines.push('');
+  const impacts = input.impacts ?? [];
+  if (impacts.length > 0) for (const i of impacts.slice(0, 30)) lines.push(`- ${i}`);
+  else for (const file of changed) lines.push(`- Affected/changed file: \`${file}\``);
+  lines.push('');
+  lines.push('## What this patch does');
+  lines.push('');
+  lines.push(`- Updates ${changed.length} file(s) to match the changed contract.`);
+  for (const file of changed) lines.push(`- Changed: \`${file}\``);
+  if (input.report.integrity.addedTitles.length > 0) lines.push(`- Regression tests added: ${input.report.integrity.addedTitles.map((t) => `\`${t}\``).join(', ')}`);
+  lines.push('');
+  lines.push('## Verification (run by DriftLock, not the agent)');
   lines.push('');
   lines.push(`- Base: \`${input.base}\``);
-  if (input.sourceId) lines.push(`- Source: \`${input.sourceId}\``);
   lines.push(`- Proven: ${input.report.proven ? 'yes' : 'no'}`);
   lines.push(`- Rounds: ${input.report.rounds.length}`);
-  lines.push('');
-  lines.push('## Changed files');
-  for (const file of input.report.changedFiles.filter((file) => !file.startsWith('.driftlock/'))) {
-    lines.push(`- \`${file}\``);
-  }
-  lines.push('');
-  lines.push('## Verification');
   if (input.report.proof) {
-    for (const gate of input.report.proof.gates) {
-      lines.push(`- ${gate.passed ? 'PASS' : 'FAIL'} **${gate.name}**: ${gate.detail}`);
-    }
+    for (const gate of input.report.proof.gates) lines.push(`- ${gate.passed ? 'PASS' : 'FAIL'} **${gate.name}**: ${gate.detail}`);
   } else {
     lines.push('- No proof report available.');
   }

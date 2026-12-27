@@ -1,0 +1,152 @@
+{
+  "schema_version": 2,
+  "demo": false,
+  "project_key": "https://github.com/NalinDalal/inifore",
+  "title": "First Customer Finder · Driftlock run 02",
+  "product": "Driftlock (Innifore)",
+  "product_url": "https://github.com/NalinDalal/inifore",
+  "target_customer": "Engineering teams that own production code consuming third-party APIs — segment 1, messaging and support products with provider integrations (CRM included), per Shared/Driftlock-ICP-2026-12-16.md",
+  "search_scope": "GitHub issue search for open or explicitly deferred Stripe API-version migration tasks in CRM/helpdesk/inbox products, plus X and LinkedIn route discovery. Deduplicated against Driftlock-Evidence-DNC.csv (89 rows) and runs 01-08. One segment only; no mixing with segment 2.",
+  "generated_at": "2026-12-19",
+  "verdict": "Two segment-1 CRM leads, both Tier B (all five ICP answers present except can_approve). Each has a named engineer, a real repository, one concrete Stripe migration task, and a route I verified today. IntelliFlow-CRM is the stronger of the two: the issue was opened yesterday, the repo was pushed today, and the author already wrote the fix plan. Twenty is well-routed on all three requested channels but its issue is closed with an explicit 'nothing to change today', so the loss is deferred and it may be a vitamin. Buying authority is unproven on both — that is the only thing missing for Tier A. Invoice Ninja's SemoTech shows the strongest pain evidence found this week (holding local patches, deferring an upgrade) but sits in segment 2 with no public route, so it is queued rather than mixed into this batch.",
+  "prospects": [
+    {
+      "name": "Talysson Oliveira — IntelliFlow CRM (Leangency)",
+      "entity_url": "https://taly.dev/",
+      "type": "Person",
+      "stage": "Problem aware",
+      "pain_signal": "His own issue states the Stripe API version is pinned separately in four places (billing.router.ts, integrations.router.ts, the worker, setup-invoice-gateway.ts) and that three calls — GET /v1/invoices/upcoming, expand[]=data.charge, invoice.payment_intent — are valid at 2024-12-18.acacia but removed at 2025-03-31.basil, so 'any bump in one place breaks these silently'.",
+      "evidence": "GitHub issue talyssonoliver/IntelliFlow-CRM#1683, opened 2026-12-18 by talyssonoliver: names the three removed calls, the four separate pin sites, and proposes one exported constant plus a test that fails when the version changes while the three uses remain. Repo pushed 2026-12-19.",
+      "evidence_status": "verified",
+      "why_fit": "A CRM whose own code calls the Stripe API directly, with a concrete migration task and a named owner who diagnosed it himself. This is exactly the ICP wedge: an announced provider change mapped to specific affected call sites.",
+      "why_now": "Issue #1683 was opened 2026-12-18 (yesterday) and the repository was pushed 2026-12-19 (today). The work is live, not historical.",
+      "source_title": "stripe: pin the API version in one place; three calls break at 2025-03-31.basil",
+      "source_url": "https://github.com/talyssonoliver/IntelliFlow-CRM/issues/1683",
+      "source_type": "GitHub issue",
+      "signal_date": "2026-12-18",
+      "checked_at": "2026-12-19",
+      "target_role": "Founder and full-stack engineer responsible for the Stripe integration",
+      "role_basis": "observed",
+      "suggested_channel": "Published personal email and LinkedIn, both listed in the contact section of his own site taly.dev",
+      "contact_route": {
+        "status": "verified",
+        "label": "Published email talyssonsoliveira@gmail.com on taly.dev",
+        "url": "https://taly.dev/",
+        "source_url": "https://taly.dev/",
+        "checked_at": "2026-12-19",
+        "note": "He publishes the address himself under 'Get in touch' alongside LinkedIn and GitHub. Personal address of the issue author, so it reaches him directly rather than a company inbox. Use a low-volume, relevant technical message; a visible address is not consent for promotional follow-up."
+      },
+      "next_step": "Send the cost-and-prior-attempts question to his published email and LinkedIn. Do not describe Driftlock until he answers. No X route exists — do not guess a handle.",
+      "cta": "What is the four-way Stripe pin costing you right now, and what have you already done about it?",
+      "opener": "Hi Talysson — read IntelliFlow-CRM #1683, opened yesterday. The Stripe version is pinned in four places (billing.router.ts, integrations.router.ts, the worker, setup-invoice-gateway.ts), and three calls — GET /v1/invoices/upcoming, expand[]=data.charge, invoice.payment_intent — are already dead at 2025-03-31.basil. What is the four-way Stripe pin costing you right now, and what have you already done about it? You already wrote the ADR and the failing-test idea, so my guess is it is written down and parked rather than on a clock — I would rather hear it from you than assume. If it is useful I can send back what I find on those three call sites.",
+      "caution": "Issue #1683 has zero comments and the repo has no stars, so he may be the only engineer — buying authority is plausible but unproven, which is the one thing short of Tier A. The project is described as an active build; production use with paying users is not confirmed. No X account found, so this lead covers mail and LinkedIn only.",
+      "dimensions": {
+        "pain_strength": 4,
+        "product_fit": 5,
+        "timing": 5,
+        "reachability": 5,
+        "evidence_quality": 5
+      },
+      "additional_sources": [
+        {
+          "url": "https://github.com/talyssonoliver/IntelliFlow-CRM",
+          "note": "Repository confirms Stripe handlers and webhooks exist in their own code: packages/adapters/src/payments/stripe/handlers/invoices.ts and apps/api/src/webhooks/stripe-webhook.ts. Pushed 2026-12-19."
+        },
+        {
+          "url": "https://www.linkedin.com/in/talyssonoliveira",
+          "note": "LinkedIn profile he links himself from taly.dev, titled 'Full-Stack / Product Engineer | TypeScript'. Second verified route to the same person."
+        },
+        {
+          "url": "https://leangency.com/",
+          "note": "His London agency, which lists Stripe checkout among live client products — corroborates that he maintains production code calling third-party APIs."
+        }
+      ]
+    },
+    {
+      "name": "Etienne Jouan — Twenty (open-source CRM)",
+      "entity_url": "https://twenty.com",
+      "type": "Company",
+      "stage": "Trigger present",
+      "pain_signal": "Twenty creates its Stripe client with no apiVersion, so it inherits the stripe package pin. 20.4.1 pins 2026-02-25.clover; stripe-node 23 pins 2026-09-30.endive, where billing_cycle_anchor on subscription updates became an object. Their code sends anchor: 'now' as a string, so after the bump it needs { type: 'now' }. The assignee confirmed the bump will not compile until it is fixed.",
+      "evidence": "GitHub issue twentyhq/twenty#29385, opened 2026-10-31, assigned to etiennejouan, closed 2026-11-02. Comment by etiennejouan: 'stripe is pinned to 20.4.1 (clover), where billing_cycle_anchor must still be a string... When we move to v23, anchor is typed as Stripe.SubscriptionUpdateParams.BillingCycleAnchor, which is an object there, so the bump won't compile until it's fixed. It will be handled as part of that upgrade, with the webhook endpoint version.'",
+      "evidence_status": "verified",
+      "why_fit": "A CRM that consumes the Stripe billing API in its own server code, with a named engineer who owns the integration and has already stated the exact fix and the exact blocker. Maps directly onto turning an announced API change into reviewable migration work.",
+      "why_now": "Stripe endive shipped 2026-09-30, so the breaking shape is already live in the provider's API. The task is parked but explicitly queued behind the v23 bump, not abandoned.",
+      "source_title": "Subscription updates send billing_cycle_anchor: 'now', which Stripe rejects from 2026-09-30.endive (stripe-node v23)",
+      "source_url": "https://github.com/twentyhq/twenty/issues/29385",
+      "source_type": "GitHub issue",
+      "signal_date": "2026-10-31",
+      "checked_at": "2026-12-19",
+      "target_role": "Software Engineer at Twenty, assignee on the Stripe billing integration",
+      "role_basis": "observed",
+      "suggested_channel": "LinkedIn first (his named profile); company contact address published in Twenty's Terms of Service and company X account as fallbacks",
+      "contact_route": {
+        "status": "verified",
+        "label": "LinkedIn profile of Etienne Jouan, Software Engineer @ Twenty",
+        "url": "https://fr.linkedin.com/in/etiennejouan",
+        "source_url": "https://fr.linkedin.com/in/etiennejouan",
+        "checked_at": "2026-12-19",
+        "note": "Named engineer and assignee on the issue; profile states 'Software Engineer @ Twenty' and was reached in search results today. Reaches him directly rather than a shared inbox. Use a low-volume, relevant technical message; a visible profile is not consent for promotional follow-up."
+      },
+      "next_step": "Lead with LinkedIn to Etienne directly. Use contact@twenty.com only if LinkedIn goes unanswered. X @twentycrm is the company account and is a fallback, not the first move.",
+      "cta": "What is holding the stripe v23 bump right now, and what have you already done about it?",
+      "opener": "Hi Etienne — your comment on twentyhq/twenty#29385 (Nov 2) is the clearest statement of this problem I have read all week: stripe stays pinned to 20.4.1/clover because switching billing_cycle_anchor to { type: 'now' } now would break interval changes, and the bump to v23 will not compile until it is fixed. What is holding the stripe v23 bump right now, and what have you already done about it? Is it scheduled work, or parked until something forces it? Happy to send what I find on those call sites if useful.",
+      "caution": "Issue #29385 is closed and Etienne explicitly wrote 'Nothing to change today' — the loss is deferred until Twenty moves off stripe 20.4.1, so this may be a vitamin rather than a bleeding wound. It still has a dated provider change and a named owner, but do not treat it as urgent. contact@twenty.com is a company inbox published in Twenty's Terms of Service, not his address. @twentycrm is the company account. No personal X handle found.",
+      "dimensions": {
+        "pain_strength": 3,
+        "product_fit": 5,
+        "timing": 3,
+        "reachability": 4,
+        "evidence_quality": 5
+      },
+      "additional_sources": [
+        {
+          "url": "https://github.com/twentyhq/twenty/blob/e71ed014d2ae/packages/twenty-server/src/engine/core-modules/billing/stripe/stripe-sdk/services/stripe-sdk.service.ts",
+          "note": "Their own Stripe client is created without an apiVersion, which is why the package pin decides the shape they get. Confirms the code calls a third-party API directly."
+        },
+        {
+          "url": "https://docs.stripe.com/changelog/endive/2026-09-30/polymorphic-billing-cycle-anchor",
+          "note": "The provider change itself: billing_cycle_anchor became polymorphic in the 2026-09-30.endive release. Independent confirmation of the change signal and its date."
+        },
+        {
+          "url": "https://twenty.com/terms",
+          "note": "Twenty publishes contact@twenty.com in section 22 of its Terms of Service, giving a company mail route as a fallback."
+        },
+        {
+          "url": "https://x.com/twentycrm",
+          "note": "Company X account, returned HTTP 200 when checked today. Fallback route only; it is an org account, not the engineer."
+        }
+      ]
+    }
+  ],
+  "patterns": [
+    {
+      "title": "Stripe is the only provider change with a real artifact",
+      "count": 2,
+      "insight": "Every qualifying lead in this batch traces to a Stripe API-version change (basil removals and the endive polymorphic billing_cycle_anchor). Searches for SendGrid, Twilio, Slack, Resend, Postmark and Mailgun breakage returned no open issue with a named owner, so Stripe is where the evidence currently is."
+    },
+    {
+      "title": "Named engineers are reachable, buying authority is not",
+      "count": 2,
+      "insight": "Both leads have an identified engineer with a verified route — a published personal email and a LinkedIn profile. Neither shows any evidence of being able to approve a paid evaluation, which is the single field separating both from Tier A."
+    }
+  ],
+  "outreach_plan": {
+    "angle": "Ask what the deferred Stripe migration is costing today and what has already been done about it. Do not describe Driftlock in the first message.",
+    "first_step": "Send the IntelliFlow-CRM question first, by his published email and LinkedIn — it has the freshest signal and the strongest prior-attempt evidence.",
+    "follow_up": "Send the Twenty question to Etienne Jouan on LinkedIn the same day. If either replies, the exchange is discovery, not proof; proof remains a merged PR or a payment.",
+    "success": "One substantive reply that states a cost and a prior attempt. A reply is validation of the problem, never a customer, pilot or traction."
+  },
+  "limits": [
+    "can_approve is not evidenced for either prospect, so both are Tier B rather than Tier A. Buying authority must be established by a reply, not inferred.",
+    "SemoTech / Invoice Ninja issue invoiceninja/invoiceninja#12070 is excluded from this batch: it is segment 2 (accounting), the upstream issue is closed as fixed, and no public email, LinkedIn or X route exists on the GitHub profile. The pain evidence is the strongest found this week — they hold a local confirm-time mandate_data patch and said 'We'll review the next release before upgrading so those tokens don't silently go inactive and stop auto-bill'. Queue for a segment-2 batch once a route is found; do not mix into this one.",
+    "Arnav Angarkar / fossasia eventyay issue #8135 is excluded as a repeat: Driftlock-Evidence-DNC.csv row 70 records a SENT GitHub comment on 2026-12-17.",
+    "Inky123 (apidrift-check) is disqualified: they build a competing tool that checks code against Stripe releases and opened the Twenty issue with it.",
+    "Aubert Nungisa / nzila-os issue #1109 is excluded: an internal multi-app monorepo that fits neither ICP segment cleanly, with no verified contact route.",
+    "QuackbackIO/quackback issue #293 and better-auth issues #5976 and #5780 are excluded: the first is their own RFC 5321 local-part bug rather than a provider change, and the latter two are closed and dated 2025.",
+    "Hylo and z8 were already produced by run 01 and are filtered from this report by history; they are not new prospects.",
+    "No X-reachable engineer with an open provider-change task was found despite repeated targeted searches. X coverage in this batch comes from Twenty's company account only. Talysson Oliveira has no X account.",
+    "LinkedIn returned HTTP 999 to automated requests, which is its standard bot response rather than a broken link; both profiles were confirmed present in search results with matching titles today.",
+    "Per ICP section 6, nothing here is proof. No merged PR and no payment exists. Every item is discovery."
+  ]
+}

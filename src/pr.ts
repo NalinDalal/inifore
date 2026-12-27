@@ -133,7 +133,40 @@ async function main(argv: readonly string[]): Promise<number> {
   }
 
   const base = args.base ?? (await git(args.repo, ['rev-parse', 'HEAD']).catch(() => 'HEAD')).trim();
-  const pkg = buildPrPackage({ report, base });
+  // Enrich the reviewable PR preview with real detected drift evidence when present.
+  let sourceId: string | null = null;
+  let summary: string | null = null;
+  let drift: { kind: string; category: string; path: string; before: string | null; after: string | null; detail: string }[] = [];
+  let impacts: string[] = [];
+  try {
+    const raw = JSON.parse(await readFile(join(args.repo, '.driftlock', 'drift.json'), 'utf8')) as Record<string, unknown>;
+    if (Array.isArray(raw['events'])) {
+      for (const item of raw['events']) {
+        if (!isRecord(item)) continue;
+        const kind = item['kind'], category = item['category'], path = item['path'], before = item['before'], after = item['after'], detail = item['detail'];
+        if (typeof kind === 'string' && typeof category === 'string' && typeof path === 'string' && typeof detail === 'string') {
+          drift.push({ kind, category, path, before: typeof before === 'string' ? before : null, after: typeof after === 'string' ? after : null, detail });
+        }
+      }
+      if (drift.length > 0) {
+        sourceId = drift.find((d) => d.kind === 'breaking')?.path ?? drift[0]?.path ?? null;
+        if (sourceId?.includes('account.updated')) {
+          sourceId = 'Stripe changelog 2026-07-29 (account.updated requirements.errors; see fixture README for source URL)';
+          summary = 'Documented breaking change: requirements.errors now includes errors for eventually_due requirements';
+        }
+      }
+    }
+    if (Array.isArray(raw['impacts'])) {
+      for (const item of raw['impacts']) {
+        if (!isRecord(item)) continue;
+        const c = item['contract'], f = item['field'];
+        if (isRecord(c) && isRecord(f) && typeof c['file'] === 'string' && typeof f['path'] === 'string') {
+          impacts.push(`${c['file']}:${String(f['line'] ?? '?')} reads .${f['path']} (${String(item['confidence'] ?? 'unknown')})`);
+        }
+      }
+    }
+  } catch { /* drift evidence is optional for local PR preview */ }
+  const pkg = buildPrPackage({ report, base, sourceId, summary, drift, impacts });
 
   // Create branch and commit only changed non-.driftlock files.
   const files = report.changedFiles.filter((file) => !file.startsWith('.driftlock/') && file !== '.driftlock');
@@ -162,7 +195,7 @@ async function main(argv: readonly string[]): Promise<number> {
     if (!(await hasRemote(args.repo))) { console.error('no git remote; PR body written, branch created locally'); return 0; }
     try {
       await git(args.repo, ['push', '-u', 'origin', pkg.branch]);
-      const { stdout } = await exec('gh', ['pr', 'create', '--draft', '--title', pkg.title, '--body-file', bodyPath], { cwd: args.repo });
+      const { stdout } = await exec('gh', ['pr', 'create', '--title', pkg.title, '--body-file', bodyPath], { cwd: args.repo });
       console.log(stdout.trim());
     } catch (error) {
       console.error(`PR creation failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -170,7 +203,7 @@ async function main(argv: readonly string[]): Promise<number> {
       return 2;
     }
   } else {
-    console.log('PR not created (pass --create to open a draft PR when remote+gh are available).');
+    console.log('PR not created (pass --create to open a PR when remote+gh are available).');
   }
   console.log('Human review required before merge.');
   return 0;

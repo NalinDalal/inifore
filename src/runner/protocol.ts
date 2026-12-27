@@ -27,6 +27,24 @@ export interface RunnerRepoRef {
   defaultBranch: string;
 }
 
+export interface RunnerInvestigationHint {
+  classification: 'not_affected' | 'potentially_affected' | 'affected';
+  confidence: 'high' | 'medium' | 'low';
+  summary: string;
+  impactedFiles: string[];
+  citations: string[];
+}
+
+export interface RunnerEventHint {
+  provider: string;
+  sourceId: string;
+  sourceKind: SourceKind;
+  summary: string;
+  detectedAt: string;
+  citations: string[];
+  drift: Array<{ kind: 'breaking' | 'warning' | 'info'; category: 'endpoint' | 'parameter' | 'schema' | 'changelog' | 'content'; path: string; before: string | null; after: string | null; detail: string }>;
+}
+
 export interface RunnerTask {
   agentCmd: string | null;
   testCmd: string;
@@ -42,6 +60,13 @@ export interface RunnerTask {
   contracts: string;
   /** Attempt to open a draft PR after proof when credentials are present. */
   createPr: boolean;
+  /** Optional agent investigation context for agent-localized remediation. */
+  investigation?: RunnerInvestigationHint | null;
+  /** Optional provider change evidence for the fix packet. */
+  event?: RunnerEventHint | null;
+  /** UNSAFE experimental: trust agent self-proof. */
+  trustAgentProof?: boolean;
+  proofMode?: 'deterministic' | 'agent_driven' | 'agent_attested_unsafe';
 }
 
 export interface RunnerJob {
@@ -56,6 +81,11 @@ export interface RunnerJob {
   callback: { url: string };
 }
 
+export interface RunnerChangedFile {
+  path: string;
+  content: string;
+}
+
 export interface RunnerResult {
   version: 1;
   jobId: string;
@@ -65,6 +95,8 @@ export interface RunnerResult {
   branch: string | null;
   patch: string | null;
   changedFiles: string[];
+  /** Changed file contents so the control plane can open a PR without a runner PAT. */
+  files: RunnerChangedFile[];
   prUrl: string | null;
   startedAt: string;
   finishedAt: string;
@@ -158,7 +190,9 @@ function parseTask(value: unknown): RunnerTask | null {
   }
   if (typeof value.baseline !== 'string' || typeof value.contracts !== 'string') return null;
   if (typeof value.createPr !== 'boolean') return null;
-  return {
+  const investigation = parseInvestigationHint(value.investigation);
+  const event = parseEventHint(value.event);
+  const task: RunnerTask = {
     agentCmd,
     testCmd: value.testCmd,
     maxRounds: Math.min(10, value.maxRounds),
@@ -169,8 +203,72 @@ function parseTask(value: unknown): RunnerTask | null {
     contracts: value.contracts,
     createPr: value.createPr,
   };
+  if (investigation) task.investigation = investigation;
+  if (event) task.event = event;
+  if (value.trustAgentProof === true) task.trustAgentProof = true;
+  if (value.proofMode === 'agent_driven' || value.proofMode === 'agent_attested_unsafe' || value.proofMode === 'deterministic') task.proofMode = value.proofMode;
+  return task;
 }
 
+
+function parseInvestigationHint(value: unknown): RunnerInvestigationHint | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) return null;
+  const classification = value.classification;
+  const confidence = value.confidence;
+  if (classification !== 'not_affected' && classification !== 'potentially_affected' && classification !== 'affected') return null;
+  if (confidence !== 'high' && confidence !== 'medium' && confidence !== 'low') return null;
+  if (typeof value.summary !== 'string') return null;
+  return {
+    classification,
+    confidence,
+    summary: value.summary,
+    impactedFiles: isStringArray(value.impactedFiles) ? value.impactedFiles : [],
+    citations: isStringArray(value.citations) ? value.citations : [],
+  };
+}
+
+function parseEventHint(value: unknown): RunnerEventHint | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value)) return null;
+  if (typeof value.provider !== 'string' || typeof value.sourceId !== 'string' || !isSourceKind(value.sourceKind)) return null;
+  if (typeof value.summary !== 'string' || typeof value.detectedAt !== 'string') return null;
+  const drift: RunnerEventHint['drift'] = [];
+  if (Array.isArray(value.drift)) {
+    for (const d of value.drift) {
+      if (!isRecord(d)) continue;
+      const kind = d.kind;
+      const category = d.category;
+      if ((kind === 'breaking' || kind === 'warning' || kind === 'info')
+        && (category === 'endpoint' || category === 'parameter' || category === 'schema' || category === 'changelog' || category === 'content')
+        && typeof d.path === 'string' && typeof d.detail === 'string'
+        && (d.before === null || typeof d.before === 'string')
+        && (d.after === null || typeof d.after === 'string')) {
+        drift.push({ kind, category, path: d.path, before: d.before, after: d.after, detail: d.detail });
+      }
+    }
+  }
+  return {
+    provider: value.provider,
+    sourceId: value.sourceId,
+    sourceKind: value.sourceKind,
+    summary: value.summary,
+    detectedAt: value.detectedAt,
+    citations: isStringArray(value.citations) ? value.citations : [],
+    drift,
+  };
+}
+
+function parseChangedFiles(value: unknown): RunnerChangedFile[] {
+  if (!Array.isArray(value)) return [];
+  const out: RunnerChangedFile[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+    if (typeof entry.path !== 'string' || typeof entry.content !== 'string') continue;
+    out.push({ path: entry.path, content: entry.content });
+  }
+  return out;
+}
 export function parseRunnerJob(value: unknown): RunnerJob | null {
   if (!isRecord(value)) return null;
   if (value.version !== RUNNER_JOB_VERSION) return null;
@@ -233,8 +331,21 @@ export function parseRemediationReport(value: unknown): RemediationReport | null
     proof = { proven: value.proof.proven === true, gates: parseGates(value.proof.gates) };
   }
 
+  const agentProofRaw = isRecord(value.agentProof) ? value.agentProof : null;
+  const agentProof = agentProofRaw ? {
+    claimed: agentProofRaw.claimed === true,
+    passed: agentProofRaw.passed === true,
+    testCommand: typeof agentProofRaw.testCommand === 'string' ? agentProofRaw.testCommand : null,
+    notes: isStringArray(agentProofRaw.notes) ? agentProofRaw.notes : [],
+    commands: isStringArray(agentProofRaw.commands) ? agentProofRaw.commands : [],
+  } : null;
+  const proofMode = value.proofMode === 'agent_driven' || value.proofMode === 'agent_attested_unsafe' ? value.proofMode : 'deterministic';
+  const stopReason = value.stopReason === 'proven' || value.stopReason === 'max_rounds' || value.stopReason === 'gates_failed' || value.stopReason === 'no_changes' || value.stopReason === 'unsafe_attested' ? value.stopReason : (value.proven ? 'proven' : 'gates_failed');
   return {
     proven: value.proven,
+    attested: value.attested === true || (agentProof?.claimed === true && agentProof?.passed === true),
+    needsHumanReview: value.needsHumanReview === true || value.proven !== true,
+    stopReason,
     rounds,
     changedFiles: value.changedFiles,
     integrity: {
@@ -244,6 +355,8 @@ export function parseRemediationReport(value: unknown): RemediationReport | null
     },
     proof,
     unverified: value.unverified,
+    agentProof,
+    proofMode,
   };
 }
 
@@ -264,6 +377,7 @@ export function parseRunnerResult(value: unknown): RunnerResult | null {
     report = parseRemediationReport(value.report);
     if (!report) return null;
   }
+  const files = parseChangedFiles(value.files);
   return {
     version: 1,
     jobId: value.jobId,
@@ -273,6 +387,7 @@ export function parseRunnerResult(value: unknown): RunnerResult | null {
     branch: value.branch,
     patch: value.patch,
     changedFiles: value.changedFiles,
+    files,
     prUrl: value.prUrl,
     startedAt: value.startedAt,
     finishedAt: value.finishedAt,

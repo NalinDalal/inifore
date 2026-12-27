@@ -3,6 +3,15 @@ import type { FixBrief, BriefTask } from './brief.ts';
 import { buildBrief } from './brief.ts';
 import { parseSpec, responseShapes } from '../observer/specDiff.ts';
 import type { Flat } from '../observer/specDiff.ts';
+import type { InvestigationDecision, NormalizedChangeEvent } from '../observer/types.ts';
+
+export interface InvestigationHint {
+  classification: InvestigationDecision['classification'];
+  confidence: InvestigationDecision['confidence'];
+  summary: string;
+  impactedFiles: string[];
+  citations: string[];
+}
 
 export interface SourceExcerpt {
   file: string;
@@ -34,6 +43,8 @@ export interface FixPacket {
   contracts: Contract[];
   representativeFixture: Record<string, unknown> | null;
   acceptanceCriteria: AcceptanceCriterion[];
+  investigation: InvestigationHint | null;
+  event: NormalizedChangeEvent | null;
 }
 
 const MAX_SOURCE_LINES = 300;
@@ -48,6 +59,8 @@ export function buildPacket(input: {
   sourceFiles: readonly { file: string; content: string }[];
   testFiles: readonly { file: string; content: string }[];
   now?: () => string;
+  investigation?: InvestigationHint | null;
+  event?: NormalizedChangeEvent | null;
 }): FixPacket {
   const brief = buildBrief(input.impacts, input.bodies);
   const sourceFiles = input.sourceFiles.map((file) => excerptSource(file.file, file.content, input.impacts));
@@ -69,6 +82,8 @@ export function buildPacket(input: {
     contracts: [...input.contracts],
     representativeFixture,
     acceptanceCriteria,
+    investigation: input.investigation ?? null,
+    event: input.event ?? null,
   };
 }
 
@@ -241,17 +256,49 @@ export function renderPacket(packet: FixPacket): string {
     lines.push(`  - check: ${criterion.check}`);
   }
   lines.push('');
-  lines.push('## Drift / impacts');
-  for (const task of packet.brief.tasks) {
-    const who = task.provider ? ` (${task.provider})` : '';
-    lines.push(`### ${task.file}:${task.line} reads .${task.reads} [${task.confidence}]${who}`);
-    lines.push(`- new type: ${task.newType ?? 'gone'}`);
-    for (const prop of task.newProperties) lines.push(`- new property: .${prop.name}: ${prop.type}`);
-    for (const change of task.changes) {
-      const delta = `[${change.before ?? 'none'} -> ${change.after ?? 'none'}]`;
-      lines.push(`- ${change.kind.toUpperCase()} ${change.eventPath} ${delta} — ${change.detail}`);
+  if (packet.investigation) {
+    lines.push('## Agent investigation (evidence-backed localization)');
+    lines.push(`- classification: ${packet.investigation.classification}`);
+    lines.push(`- confidence: ${packet.investigation.confidence}`);
+    lines.push(`- summary: ${packet.investigation.summary}`);
+    if (packet.investigation.impactedFiles.length > 0) {
+      lines.push('- impacted files:');
+      for (const file of packet.investigation.impactedFiles) lines.push(`  - ${file}`);
+    }
+    if (packet.investigation.citations.length > 0) {
+      lines.push('- citations:');
+      for (const c of packet.investigation.citations) lines.push(`  - ${c}`);
     }
     lines.push('');
+  }
+  if (packet.event) {
+    lines.push('## Provider change evidence');
+    lines.push(`- provider: ${packet.event.provider}`);
+    lines.push(`- source: ${packet.event.sourceKind} ${packet.event.sourceId}`);
+    lines.push(`- summary: ${packet.event.summary}`);
+    lines.push(`- detected: ${packet.event.detectedAt}`);
+    for (const c of packet.event.citations.slice(0, 12)) lines.push(`- citation: ${c}`);
+    for (const d of packet.event.drift.slice(0, 20)) {
+      lines.push(`- drift: [${d.kind}] ${d.category} ${d.path} (${d.before ?? 'none'} -> ${d.after ?? 'none'}) ${d.detail}`);
+    }
+    lines.push('');
+  }
+  lines.push('## Drift / impacts');
+  if (packet.brief.tasks.length === 0) {
+    lines.push('No deterministic contract-to-diff impacts were matched. Use the investigation evidence above and inspect the repository to localize the real affected code.');
+    lines.push('');
+  } else {
+    for (const task of packet.brief.tasks) {
+      const who = task.provider ? ` (${task.provider})` : '';
+      lines.push(`### ${task.file}:${task.line} reads .${task.reads} [${task.confidence}]${who}`);
+      lines.push(`- new type: ${task.newType ?? 'gone'}`);
+      for (const prop of task.newProperties) lines.push(`- new property: .${prop.name}: ${prop.type}`);
+      for (const change of task.changes) {
+        const delta = `[${change.before ?? 'none'} -> ${change.after ?? 'none'}]`;
+        lines.push(`- ${change.kind.toUpperCase()} ${change.eventPath} ${delta} — ${change.detail}`);
+      }
+      lines.push('');
+    }
   }
   if (packet.representativeFixture) {
     lines.push('## Representative new-shape fixture (from spec)');
@@ -281,9 +328,13 @@ export function renderPacket(packet: FixPacket): string {
     lines.push('');
   }
   lines.push('## Contracts (what the code reads)');
-  for (const contract of packet.contracts) {
-    const fields = contract.fields.map((field) => `${field.path}:${field.line}`).join(', ');
-    lines.push(`- ${contract.file}:${contract.line} provider=${contract.provider ?? 'unknown'} fields=[${fields}]`);
+  if (packet.contracts.length === 0) {
+    lines.push('- (none captured)');
+  } else {
+    for (const contract of packet.contracts) {
+      const fields = contract.fields.map((field) => `${field.path}:${field.line}`).join(', ');
+      lines.push(`- ${contract.file}:${contract.line} provider=${contract.provider ?? 'unknown'} fields=[${fields}]`);
+    }
   }
   lines.push('');
   lines.push('## Report back');

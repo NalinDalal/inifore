@@ -1,0 +1,36 @@
+{
+  "repository": "dub",
+  "scope": "scoped sample (manual spot-check of selected confirmed integrations; NOT full ground truth)",
+  "expected": [
+    {
+      "provider": "Stripe",
+      "type": "env-var",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "apps/web/.env.example",
+          "line": 62,
+          "reason": "STRIPE_SECRET_KEY configured"
+        },
+        {
+          "file": "apps/web/.env.example",
+          "line": 63,
+          "reason": "STRIPE_WEBHOOK_SECRET configured"
+        }
+      ]
+    },
+    {
+      "provider": "Resend",
+      "type": "env-var",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "apps/web/.env.example",
+          "line": 47,
+          "reason": "RESEND_API_KEY configured"
+        }
+      ]
+    }
+  ],
+  "notes": "Dub is a large multi-provider monorepo. Manual full-repo ground truth was not completed. This file contains only a small confirmed sample for sanity-checking; aggregate precision/recall are NOT computed from Dub because unknown ground truth would be misleading."
+}

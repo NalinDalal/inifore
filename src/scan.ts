@@ -11,11 +11,15 @@ import type {
 } from './types.ts';
 import { walk } from './walk.ts';
 import { metaFor } from './providers.ts';
+import { resolveFindings } from './resolve.ts';
+import { normalizeIntegrations } from './inventory.ts';
 import {
+  detectConfigSignals,
   detectEnv,
   detectGenerated,
   detectGraphql,
   detectHttp,
+  detectRoutes,
   detectRpc,
   detectSdk,
   detectStreaming,
@@ -33,6 +37,8 @@ const DETECTORS: { pattern: Pattern; run: typeof detectHttp }[] = [
   { pattern: 'rpc', run: detectRpc },
   { pattern: 'generated-client', run: detectGenerated },
   { pattern: 'env-var', run: detectEnv },
+  { pattern: 'route', run: detectRoutes },
+  { pattern: 'env-var', run: detectConfigSignals },
 ];
 
 /**
@@ -44,7 +50,7 @@ export async function scan(
   options: ScanOptions = {},
 ): Promise<Inventory> {
   const files = await walk(root, options);
-  const findings = DETECTORS.flatMap(({ run }) => run(files));
+  const findings = resolveFindings(files, DETECTORS.flatMap(({ run }) => run(files)));
 
   return {
     repo: root,
@@ -54,6 +60,7 @@ export async function scan(
     providers: groupByProvider(findings),
     findings,
     counts: countByPattern(findings),
+    integrations: normalizeIntegrations(findings),
   };
 }
 

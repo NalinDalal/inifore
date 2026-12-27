@@ -1,0 +1,42 @@
+[
+  {
+    "id": "openai-quickstart-node",
+    "url": "https://github.com/openai/openai-quickstart-node",
+    "commit": "7bcc5204b2ed15930746eb1cffee58d9de6c03f9",
+    "language": "JavaScript/Node.js",
+    "category": "Node.js backend/sample app",
+    "selectionReason": "Real OpenAI quickstart app with SDK dependency and multiple example entrypoints; not used to build detectors."
+  },
+  {
+    "id": "openai-quickstart-python",
+    "url": "https://github.com/openai/openai-quickstart-python",
+    "commit": "2180c788f6ac6abed41167d95b1daefa5dcee501",
+    "language": "Python",
+    "category": "Python backend/app",
+    "selectionReason": "Real OpenAI quickstart Python app using official SDK and env-based auth; different structure from fixtures."
+  },
+  {
+    "id": "bolt-python-starter-template",
+    "url": "https://github.com/slack-samples/bolt-python-starter-template",
+    "commit": "e5900f3cdcf327874a16d1b70be7e6cfdb20ff4a",
+    "language": "Python",
+    "category": "Python app with SDK + env config",
+    "selectionReason": "Real Slack Bolt starter template; tests Slack SDK detection and env/config signals."
+  },
+  {
+    "id": "accept-a-payment-go",
+    "url": "https://github.com/stripe-samples/accept-a-payment",
+    "commit": "3f4dfbb732ca90bfe07c337cf672993d15ef67ce",
+    "language": "Go",
+    "category": "Go service (scoped to custom-payment-flow/server/go)",
+    "selectionReason": "Real Stripe sample Go server with Stripe SDK, webhooks, env secrets, and HTTP handlers. Full repo is a multi-language sample monorepo; ground truth scoped to Go server for manual auditability."
+  },
+  {
+    "id": "dub",
+    "url": "https://github.com/steven-tey/dub",
+    "commit": "583cebf4b435774dbf3bcd74c8eecf489a479820",
+    "language": "TypeScript/Next.js",
+    "category": "Multi-provider application (scoped ground truth sample)",
+    "selectionReason": "Real multi-provider production app with many third-party SDKs and env-configured services. Full manual ground truth is too large; audit uses a scoped, evidenced sample of confirmed integrations and a noise sample for false positives."
+  }
+]

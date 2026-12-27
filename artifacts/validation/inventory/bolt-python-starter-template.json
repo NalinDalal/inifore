@@ -1,0 +1,933 @@
+{
+  "repo": "/tmp/inifore-audit/repos/bolt-python-starter-template",
+  "scannedAt": "2026-12-27T10:19:15.740Z",
+  "state": {
+    "head": "e5900f3cdcf327874a16d1b70be7e6cfdb20ff4a",
+    "branch": "main",
+    "dirty": false
+  },
+  "filesScanned": 35,
+  "providers": [
+    {
+      "name": "Slack",
+      "recognized": true,
+      "changelog": "https://api.slack.com/changelog",
+      "spec": null,
+      "patterns": [
+        "direct-http",
+        "sdk",
+        "env-var"
+      ],
+      "findings": [
+        {
+          "pattern": "direct-http",
+          "file": "listeners/events/app_home_opened.py",
+          "line": 28,
+          "snippet": "+ \"interactive <https://api.slack.com/surfaces/tabs/using|*in the documentation*>.\",",
+          "provider": "Slack",
+          "target": "https://api.slack.com/surfaces/tabs/using|*in",
+          "detail": "absolute API URL",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "sdk",
+          "file": "pyproject.toml",
+          "line": 6,
+          "snippet": "slack-bolt",
+          "provider": "Slack",
+          "target": "slack-bolt",
+          "detail": "provider SDK dependency",
+          "confidence": "definite",
+          "direction": "outbound"
+        },
+        {
+          "pattern": "env-var",
+          "file": "app_oauth.py",
+          "line": 30,
+          "snippet": "signing_secret=[REDACTED]\"SLACK_SIGNING_SECRET\"),",
+          "provider": "Slack",
+          "target": "SLACK_SIGNING_SECRET",
+          "detail": "credential read via os.environ",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "app_oauth.py",
+          "line": 33,
+          "snippet": "client_id=os.environ.get(\"SLACK_CLIENT_ID\"),",
+          "provider": "Slack",
+          "target": "SLACK_CLIENT_ID",
+          "detail": "config read via os.environ",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "app_oauth.py",
+          "line": 34,
+          "snippet": "client_secret=[REDACTED]\"SLACK_CLIENT_SECRET\"),",
+          "provider": "Slack",
+          "target": "SLACK_CLIENT_SECRET",
+          "detail": "credential read via os.environ",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "app.py",
+          "line": 12,
+          "snippet": "app = App(token=[REDACTED]\"SLACK_BOT_TOKEN\"))",
+          "provider": "Slack",
+          "target": "SLACK_BOT_TOKEN",
+          "detail": "credential read via os.environ",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "app.py",
+          "line": 19,
+          "snippet": "SocketModeHandler(app, os.environ.get(\"SLACK_APP_TOKEN\")).start()",
+          "provider": "Slack",
+          "target": "SLACK_APP_TOKEN",
+          "detail": "credential read via os.environ",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "pyproject.toml",
+          "line": 6,
+          "snippet": "\"slack-bolt==1.31.2\",",
+          "provider": "Slack",
+          "target": "slack-bolt",
+          "detail": "configured API setting (slack-bolt)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "skills-lock.json",
+          "line": 12,
+          "snippet": "\"create-slack-app\": {",
+          "provider": "Slack",
+          "target": "create-slack-app",
+          "detail": "configured API setting (create-slack-app)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "skills-lock.json",
+          "line": 21,
+          "snippet": "\"deploy-slack-app\": {",
+          "provider": "Slack",
+          "target": "deploy-slack-app",
+          "detail": "configured API setting (deploy-slack-app)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "skills-lock.json",
+          "line": 30,
+          "snippet": "\"slack-api\": {",
+          "provider": "Slack",
+          "target": "slack-api",
+          "detail": "configured API setting (slack-api)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "skills-lock.json",
+          "line": 39,
+          "snippet": "\"slack-cli\": {",
+          "provider": "Slack",
+          "target": "slack-cli",
+          "detail": "configured API setting (slack-cli)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "skills-lock.json",
+          "line": 48,
+          "snippet": "\"slack-docs\": {",
+          "provider": "Slack",
+          "target": "slack-docs",
+          "detail": "configured API setting (slack-docs)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "skills-lock.json",
+          "line": 57,
+          "snippet": "\"slack-messaging\": {",
+          "provider": "Slack",
+          "target": "slack-messaging",
+          "detail": "configured API setting (slack-messaging)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "skills-lock.json",
+          "line": 66,
+          "snippet": "\"slack-search\": {",
+          "provider": "Slack",
+          "target": "slack-search",
+          "detail": "configured API setting (slack-search)",
+          "confidence": "probable",
+          "direction": "unknown"
+        },
+        {
+          "pattern": "env-var",
+          "file": "skills-lock.json",
+          "line": 75,
+          "snippet": "\"test-slack-app\": {",
+          "provider": "Slack",
+          "target": "test-slack-app",
+          "detail": "configured API setting (test-slack-app)",
+          "confidence": "probable",
+          "direction": "unknown"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "pattern": "direct-http",
+      "file": "listeners/events/app_home_opened.py",
+      "line": 28,
+      "snippet": "+ \"interactive <https://api.slack.com/surfaces/tabs/using|*in the documentation*>.\",",
+      "provider": "Slack",
+      "target": "https://api.slack.com/surfaces/tabs/using|*in",
+      "detail": "absolute API URL",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "direct-http",
+      "file": "tests/listeners/actions/test_sample_action.py",
+      "line": 18,
+      "snippet": "self.fake_client.views_update = Mock(WebClient.views_update)",
+      "provider": null,
+      "target": null,
+      "detail": "WebClient call, URL not a literal",
+      "confidence": "unresolved",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "direct-http",
+      "file": "tests/listeners/events/test_app_home_opened.py",
+      "line": 16,
+      "snippet": "self.fake_client.views_publish = Mock(WebClient.views_publish)",
+      "provider": null,
+      "target": null,
+      "detail": "WebClient call, URL not a literal",
+      "confidence": "unresolved",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "direct-http",
+      "file": "tests/listeners/shortcuts/test_sample_shortcut.py",
+      "line": 17,
+      "snippet": "self.fake_client.views_open = Mock(WebClient.views_open)",
+      "provider": null,
+      "target": null,
+      "detail": "WebClient call, URL not a literal",
+      "confidence": "unresolved",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "direct-http",
+      "file": "tests/listeners/views/test_sample_view.py",
+      "line": 25,
+      "snippet": "self.fake_client.chat_postMessage = Mock(WebClient.chat_postMessage)",
+      "provider": null,
+      "target": null,
+      "detail": "WebClient call, URL not a literal",
+      "confidence": "unresolved",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "sdk",
+      "file": "pyproject.toml",
+      "line": 6,
+      "snippet": "slack-bolt",
+      "provider": "Slack",
+      "target": "slack-bolt",
+      "detail": "provider SDK dependency",
+      "confidence": "definite",
+      "direction": "outbound"
+    },
+    {
+      "pattern": "env-var",
+      "file": "app_oauth.py",
+      "line": 30,
+      "snippet": "signing_secret=[REDACTED]\"SLACK_SIGNING_SECRET\"),",
+      "provider": "Slack",
+      "target": "SLACK_SIGNING_SECRET",
+      "detail": "credential read via os.environ",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "app_oauth.py",
+      "line": 33,
+      "snippet": "client_id=os.environ.get(\"SLACK_CLIENT_ID\"),",
+      "provider": "Slack",
+      "target": "SLACK_CLIENT_ID",
+      "detail": "config read via os.environ",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "app_oauth.py",
+      "line": 34,
+      "snippet": "client_secret=[REDACTED]\"SLACK_CLIENT_SECRET\"),",
+      "provider": "Slack",
+      "target": "SLACK_CLIENT_SECRET",
+      "detail": "credential read via os.environ",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "app.py",
+      "line": 12,
+      "snippet": "app = App(token=[REDACTED]\"SLACK_BOT_TOKEN\"))",
+      "provider": "Slack",
+      "target": "SLACK_BOT_TOKEN",
+      "detail": "credential read via os.environ",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "app.py",
+      "line": 19,
+      "snippet": "SocketModeHandler(app, os.environ.get(\"SLACK_APP_TOKEN\")).start()",
+      "provider": "Slack",
+      "target": "SLACK_APP_TOKEN",
+      "detail": "credential read via os.environ",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "manifest.json",
+      "line": 56,
+      "snippet": "\"token_rotation_enabled\": false",
+      "provider": null,
+      "target": "token_rotation_enabled",
+      "detail": "configured API credential (token_rotation_enabled)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "pyproject.toml",
+      "line": 6,
+      "snippet": "\"slack-bolt==1.31.2\",",
+      "provider": "Slack",
+      "target": "slack-bolt",
+      "detail": "configured API setting (slack-bolt)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "skills-lock.json",
+      "line": 12,
+      "snippet": "\"create-slack-app\": {",
+      "provider": "Slack",
+      "target": "create-slack-app",
+      "detail": "configured API setting (create-slack-app)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "skills-lock.json",
+      "line": 21,
+      "snippet": "\"deploy-slack-app\": {",
+      "provider": "Slack",
+      "target": "deploy-slack-app",
+      "detail": "configured API setting (deploy-slack-app)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "skills-lock.json",
+      "line": 30,
+      "snippet": "\"slack-api\": {",
+      "provider": "Slack",
+      "target": "slack-api",
+      "detail": "configured API setting (slack-api)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "skills-lock.json",
+      "line": 39,
+      "snippet": "\"slack-cli\": {",
+      "provider": "Slack",
+      "target": "slack-cli",
+      "detail": "configured API setting (slack-cli)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "skills-lock.json",
+      "line": 48,
+      "snippet": "\"slack-docs\": {",
+      "provider": "Slack",
+      "target": "slack-docs",
+      "detail": "configured API setting (slack-docs)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "skills-lock.json",
+      "line": 57,
+      "snippet": "\"slack-messaging\": {",
+      "provider": "Slack",
+      "target": "slack-messaging",
+      "detail": "configured API setting (slack-messaging)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "skills-lock.json",
+      "line": 66,
+      "snippet": "\"slack-search\": {",
+      "provider": "Slack",
+      "target": "slack-search",
+      "detail": "configured API setting (slack-search)",
+      "confidence": "probable",
+      "direction": "unknown"
+    },
+    {
+      "pattern": "env-var",
+      "file": "skills-lock.json",
+      "line": 75,
+      "snippet": "\"test-slack-app\": {",
+      "provider": "Slack",
+      "target": "test-slack-app",
+      "detail": "configured API setting (test-slack-app)",
+      "confidence": "probable",
+      "direction": "unknown"
+    }
+  ],
+  "counts": {
+    "direct-http": 5,
+    "sdk": 1,
+    "env-var": 15
+  },
+  "integrations": [
+    {
+      "id": "slack-fad4c993efd7",
+      "provider": "Slack",
+      "recognized": true,
+      "host": "api.slack.com",
+      "type": "direct-http",
+      "direction": "outbound",
+      "target": "https://api.slack.com/surfaces/tabs/using|*in",
+      "method": null,
+      "path": "/surfaces/tabs/using|*in",
+      "packageName": null,
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "listeners/events/app_home_opened.py",
+          "line": 28,
+          "pattern": "direct-http",
+          "detail": "absolute API URL",
+          "snippet": "+ \"interactive <https://api.slack.com/surfaces/tabs/using|*in the documentation*>.\",",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "slack-968e7fd19927",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "create-slack-app",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "skills-lock.json",
+          "line": 12,
+          "pattern": "env-var",
+          "detail": "configured API setting (create-slack-app)",
+          "snippet": "\"create-slack-app\": {",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-9a04a8270c52",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "deploy-slack-app",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "skills-lock.json",
+          "line": 21,
+          "pattern": "env-var",
+          "detail": "configured API setting (deploy-slack-app)",
+          "snippet": "\"deploy-slack-app\": {",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-5b4c22a57fde",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "SLACK_APP_TOKEN",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "app.py",
+          "line": 19,
+          "pattern": "env-var",
+          "detail": "credential read via os.environ",
+          "snippet": "SocketModeHandler(app, os.environ.get(\"SLACK_APP_TOKEN\")).start()",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-5724fff20eca",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "SLACK_BOT_TOKEN",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "app.py",
+          "line": 12,
+          "pattern": "env-var",
+          "detail": "credential read via os.environ",
+          "snippet": "app = App(token=[REDACTED]\"SLACK_BOT_TOKEN\"))",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-9383bf0cf37e",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "SLACK_CLIENT_ID",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "app_oauth.py",
+          "line": 33,
+          "pattern": "env-var",
+          "detail": "config read via os.environ",
+          "snippet": "client_id=os.environ.get(\"SLACK_CLIENT_ID\"),",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-0b0c5279006f",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "SLACK_CLIENT_SECRET",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "app_oauth.py",
+          "line": 34,
+          "pattern": "env-var",
+          "detail": "credential read via os.environ",
+          "snippet": "client_secret=[REDACTED]\"SLACK_CLIENT_SECRET\"),",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-18ce392c1259",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "SLACK_SIGNING_SECRET",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "app_oauth.py",
+          "line": 30,
+          "pattern": "env-var",
+          "detail": "credential read via os.environ",
+          "snippet": "signing_secret=[REDACTED]\"SLACK_SIGNING_SECRET\"),",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-2d36e72a4bb0",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "slack-api",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "skills-lock.json",
+          "line": 30,
+          "pattern": "env-var",
+          "detail": "configured API setting (slack-api)",
+          "snippet": "\"slack-api\": {",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-0843762eec3d",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "slack-bolt",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line": 6,
+          "pattern": "env-var",
+          "detail": "configured API setting (slack-bolt)",
+          "snippet": "\"slack-bolt==1.31.2\",",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-a63b67f48dac",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "slack-cli",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "skills-lock.json",
+          "line": 39,
+          "pattern": "env-var",
+          "detail": "configured API setting (slack-cli)",
+          "snippet": "\"slack-cli\": {",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-85e2e5baa8a0",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "slack-docs",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "skills-lock.json",
+          "line": 48,
+          "pattern": "env-var",
+          "detail": "configured API setting (slack-docs)",
+          "snippet": "\"slack-docs\": {",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-8fdb7ddcba42",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "slack-messaging",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "skills-lock.json",
+          "line": 57,
+          "pattern": "env-var",
+          "detail": "configured API setting (slack-messaging)",
+          "snippet": "\"slack-messaging\": {",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-959ae601fbe2",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "slack-search",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "skills-lock.json",
+          "line": 66,
+          "pattern": "env-var",
+          "detail": "configured API setting (slack-search)",
+          "snippet": "\"slack-search\": {",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-9fa3f81308fb",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "test-slack-app",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "skills-lock.json",
+          "line": 75,
+          "pattern": "env-var",
+          "detail": "configured API setting (test-slack-app)",
+          "snippet": "\"test-slack-app\": {",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "slack-af0ef22fc516",
+      "provider": "Slack",
+      "recognized": true,
+      "host": null,
+      "type": "sdk",
+      "direction": "outbound",
+      "target": "slack-bolt",
+      "method": null,
+      "path": null,
+      "packageName": "slack-bolt",
+      "version": null,
+      "confidence": "definite",
+      "confidenceReason": "direct code/config evidence",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line": 6,
+          "pattern": "sdk",
+          "detail": "provider SDK dependency",
+          "snippet": "slack-bolt",
+          "confidence": "definite"
+        }
+      ]
+    },
+    {
+      "id": "token-rotation-enabled-731cddd99101",
+      "provider": "token_rotation_enabled",
+      "recognized": false,
+      "host": null,
+      "type": "env-var",
+      "direction": "unknown",
+      "target": "token_rotation_enabled",
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "probable",
+      "confidenceReason": "probable signal (config/name/manifest) without full call-site proof",
+      "unresolvedReason": null,
+      "evidence": [
+        {
+          "file": "manifest.json",
+          "line": 56,
+          "pattern": "env-var",
+          "detail": "configured API credential (token_rotation_enabled)",
+          "snippet": "\"token_rotation_enabled\": false",
+          "confidence": "probable"
+        }
+      ]
+    },
+    {
+      "id": "unresolved-3a123f4c7d23",
+      "provider": "unresolved",
+      "recognized": false,
+      "host": null,
+      "type": "direct-http",
+      "direction": "outbound",
+      "target": null,
+      "method": null,
+      "path": null,
+      "packageName": null,
+      "version": null,
+      "confidence": "unresolved",
+      "confidenceReason": "dynamic or unresolved reference; manual review required",
+      "unresolvedReason": "dynamic_or_unresolved_target",
+      "evidence": [
+        {
+          "file": "tests/listeners/actions/test_sample_action.py",
+          "line": 18,
+          "pattern": "direct-http",
+          "detail": "WebClient call, URL not a literal",
+          "snippet": "self.fake_client.views_update = Mock(WebClient.views_update)",
+          "confidence": "unresolved"
+        },
+        {
+          "file": "tests/listeners/events/test_app_home_opened.py",
+          "line": 16,
+          "pattern": "direct-http",
+          "detail": "WebClient call, URL not a literal",
+          "snippet": "self.fake_client.views_publish = Mock(WebClient.views_publish)",
+          "confidence": "unresolved"
+        },
+        {
+          "file": "tests/listeners/shortcuts/test_sample_shortcut.py",
+          "line": 17,
+          "pattern": "direct-http",
+          "detail": "WebClient call, URL not a literal",
+          "snippet": "self.fake_client.views_open = Mock(WebClient.views_open)",
+          "confidence": "unresolved"
+        },
+        {
+          "file": "tests/listeners/views/test_sample_view.py",
+          "line": 25,
+          "pattern": "direct-http",
+          "detail": "WebClient call, URL not a literal",
+          "snippet": "self.fake_client.chat_postMessage = Mock(WebClient.chat_postMessage)",
+          "confidence": "unresolved"
+        }
+      ]
+    }
+  ]
+}

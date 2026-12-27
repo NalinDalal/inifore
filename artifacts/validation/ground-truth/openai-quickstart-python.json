@@ -1,0 +1,24 @@
+{
+  "repository": "openai-quickstart-python",
+  "scope": "full repository (manual review of manifests and source)",
+  "expected": [
+    {
+      "provider": "OpenAI",
+      "type": "sdk",
+      "classification": "Confirmed",
+      "evidence": [
+        {
+          "file": "pyproject.toml",
+          "line": 9,
+          "reason": "project dependency declares openai SDK"
+        },
+        {
+          "file": "src/quickstart/api.py",
+          "line": 6,
+          "reason": "imports OpenAI SDK types/client"
+        }
+      ]
+    }
+  ],
+  "notes": "Small Flask app. OpenAI SDK is the only third-party API integration. Env auth is implicit in SDK (no explicit OPENAI_API_KEY read in source)."
+}

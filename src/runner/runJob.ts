@@ -166,6 +166,7 @@ function failedResult(jobId: string, startedAt: string, reason: string): RunnerR
     branch: null,
     patch: null,
     changedFiles: [],
+    files: [],
     prUrl: null,
     startedAt,
     finishedAt: new Date().toISOString(),
@@ -223,6 +224,23 @@ export async function runJob(input: RunJobInput): Promise<RunnerResult> {
     maxRounds: job.task.maxRounds,
     allowDirty: true,
     prepareOnly: false,
+    investigation: job.task.investigation ?? null,
+    trustAgentProof: job.task.trustAgentProof === true,
+    proofMode: job.task.proofMode ?? (job.task.trustAgentProof ? 'agent_attested_unsafe' : 'deterministic'),
+    event: job.task.event ? {
+      id: job.jobId,
+      provider: job.task.event.provider,
+      sourceId: job.task.event.sourceId,
+      sourceKind: job.task.event.sourceKind,
+      signal: job.task.event.sourceKind === 'spec' ? 'spec' : 'announcement',
+      detectedAt: job.task.event.detectedAt,
+      status: 'new',
+      summary: job.task.event.summary,
+      before: null,
+      after: { snapshotId: '', hash: '', url: job.task.watch[0]?.url ?? '', fetchedAt: job.task.event.detectedAt },
+      drift: job.task.event.drift,
+      citations: job.task.event.citations,
+    } : null,
   };
 
   let outcome: FixRunResult;
@@ -239,6 +257,15 @@ export async function runJob(input: RunJobInput): Promise<RunnerResult> {
   const report = outcome.report;
   const changedFiles = nonArtifact(report.changedFiles);
   const patch = await capturePatch(checkout, changedFiles).catch(() => '');
+  const files: { path: string; content: string }[] = [];
+  for (const path of changedFiles) {
+    try {
+      const content = await readFile(join(checkout, path), 'utf8');
+      files.push({ path, content });
+    } catch {
+      // deleted files are represented by patch only
+    }
+  }
 
   let branch: string | null = null;
   let prUrl: string | null = null;
@@ -266,6 +293,7 @@ export async function runJob(input: RunJobInput): Promise<RunnerResult> {
     branch,
     patch,
     changedFiles,
+    files,
     prUrl,
     startedAt,
     finishedAt: new Date(now()).toISOString(),
