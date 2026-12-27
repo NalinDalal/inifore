@@ -7,6 +7,7 @@ import { newId, nowIso } from '../db.ts';
 import { createHash } from 'node:crypto';
 import { runFix } from '../../agent/fixRun.ts';
 import type { FixArgs } from '../../agent/fixRun.ts';
+import { OpenAIModelAdapter } from '../../agent/model/openai.ts';
 import { serializeBaseline } from '../../observer/baseline.ts';
 import type { Baseline } from '../../observer/types.ts';
 import { capturePatch, gitHead, resetWorkspaceForRemediation } from '../workspaces.ts';
@@ -89,6 +90,12 @@ export async function remediateDrift(
 ): Promise<RemediateResult> {
   const { db, config } = deps;
   const agentCmd = deps.agentCmd ?? repo.agent_cmd ?? config.agentCmd;
+  const modelName = process.env['OPENAI_MODEL'] ?? process.env['DRIFTLOCK_MODEL'] ?? null;
+  const hasModelKey = Boolean(process.env['OPENAI_API_KEY']?.trim());
+  const useModel = !agentCmd && hasModelKey && Boolean(modelName);
+  if (!agentCmd && !useModel) {
+    throw new Error('no remediation agent configured (set DRIFTLOCK_AGENT_CMD, or OPENAI_API_KEY + OPENAI_MODEL for real-model remediation)');
+  }
   const event = parseChangeEvent(drift.payload);
   if (!event) throw new Error('stored drift event is malformed');
   const investigation = getInvestigation(db, drift.id);
@@ -96,7 +103,6 @@ export async function remediateDrift(
   if (investigation.classification !== 'affected') {
     throw new Error(`refusing remediation: classification is ${investigation.classification ?? 'unknown'}`);
   }
-  if (!agentCmd) throw new Error('no remediation agent configured (DRIFTLOCK_AGENT_CMD)');
   const before = event.before;
   if (!before) throw new Error('event has no before snapshot; compliance baseline is unavailable');
   const body = evidenceBody(db, repo.id, event.sourceId, before.hash);
@@ -158,7 +164,7 @@ export async function remediateDrift(
     update: false,
     quiet: true,
     watchOnly: true,
-    agent: agentCmd,
+    agent: agentCmd ?? null,
     base,
     test: repo.test_cmd ?? config.testCmd,
     maxRounds,
@@ -175,6 +181,7 @@ export async function remediateDrift(
       impactedFiles: hintedFiles,
       citations: Array.isArray(decision?.citations) ? decision.citations.filter((v): v is string => typeof v === 'string') : event.citations,
     },
+    ...(useModel && modelName ? { model: { adapter: new OpenAIModelAdapter(), model: modelName } } : {}),
   };
 
   report(25, 'agent is preparing the fix');

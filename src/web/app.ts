@@ -1142,7 +1142,10 @@ export function createApp(deps: AppDeps): AppHandler {
 
 function agentConfiguredFor(db: Database, config: WebConfig, userId: string): boolean {
   const override = config.allowLocalAuth ? userSettings(db, userId).agent_cmd : null;
-  return (override ?? config.agentCmd) !== null;
+  if ((override ?? config.agentCmd) !== null) return true;
+  const modelName = process.env['OPENAI_MODEL'] ?? process.env['DRIFTLOCK_MODEL'] ?? null;
+  const hasModelKey = Boolean(process.env['OPENAI_API_KEY']?.trim());
+  return hasModelKey && Boolean(modelName);
 }
 
 function parseResult(text: string | null): unknown {
