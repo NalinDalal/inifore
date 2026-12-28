@@ -2,6 +2,29 @@
 
 Read this before changing inifore.
 
+## Architecture freeze
+
+The architecture is **frozen** and accepted. Do not restructure it without a concrete requirement or reproducible defect.
+
+Preserve:
+
+- Independent persistent backend daemon (`src/backend/main.ts`)
+- Versioned HTTP API (`/api/v1/*`) plus SSE events
+- Replaceable clients: static web UI (`frontend/index.html` + `src/frontend/main.ts`) and API-only CLI (`src/cli-api.ts`)
+- Backend-owned database, workers, scheduler, and recovery
+- No legacy SSR application (`src/web/` is gone and must not return)
+
+Going forward:
+
+1. Focus on product functionality and reliability.
+2. Change architecture only when a real requirement or reproducible defect justifies it.
+3. Preserve existing API contracts and backward compatibility where possible.
+4. Add tests for every new capability; keep architecture-boundary tests in the normal suite.
+5. Keep frontend/CLI and backend boundaries enforced (no client imports of backend implementation, no client-side DB or secrets).
+6. Do not rewrite working systems for stylistic reasons.
+
+See `docs/architecture.md` for the canonical architecture, API contract, and enforced boundaries.
+
 ## Ground rules
 
 1. **Zero runtime dependencies.** Node's standard library only. TypeScript runs through Node's own type stripping, so there is no build step and no `node_modules`. A new dependency is a design failure here.
@@ -20,7 +43,7 @@ Read this before changing inifore.
 ## Verify before you commit
 
 ```bash
-npm test          # must stay green, 112 tests
+npm test          # must stay green
 node src/cli.ts ~/nerdbot            # scan a real repo, read the output for noise
 node src/contract.ts ~/nerdbot --out /tmp/c   # contracts on a real repo, read for noise
 node src/observe.ts . --watch=https://petstore.swagger.io/v2/swagger.json --baseline /tmp/b.json --update
@@ -44,6 +67,6 @@ Observer rules: diff functions are pure and never touch the network, only `src/o
 
 Contract rules: capture is line based and pure, no parser. Relative paths like `/chat/completions` carry no provider, so attribution falls back to the file; when both sides are unknown the join still binds, when both are known they must agree.
 
-Step 7 (web app) is shipped: `src/web/` is a server-rendered, zero-dependency workspace over the same engine. `app.ts` routes, `worker.ts` jobs, `pipeline/` orchestration, `views/` HTML. The acceptance test in `test/web-e2e.test.ts` runs the whole path over HTTP with a real checkout and a locally served spec; live GitHub install/OAuth/PR creation is implemented but not yet verified against GitHub itself (no App credentials in this environment).
+Architecture (frozen; see the Architecture freeze section above): an independent backend daemon (`src/backend/`) owns the database, GitHub/OAuth, AI credentials, engine, worker, scheduler, recovery, and SSE; it serves JSON only. The web UI (`frontend/index.html` served by `src/frontend/main.ts`) and CLI (`src/cli-api.ts`) are replaceable API clients that never import backend implementation code. The legacy SSR application (`src/web/`) has been removed; do not reintroduce it. The acceptance test in `test/api-e2e.test.ts` runs the whole path through the backend API with a real checkout and a locally served spec; live GitHub install/OAuth/PR creation is implemented but not yet verified against GitHub itself (no App credentials in this environment). See `docs/architecture.md`.
 
-Web rules: the web layer never re-implements detection, matching, or proof — it calls `src/scan.ts`, `src/contract/`, `src/agent/`, and the existing CLIs' modules. Every query is scoped by `user_id`; an id alone must never reach another account's data. Jobs are durable rows: sync and PR refresh may retry, investigation/remediation/PR creation are one-shot, and a startup recovery must mark interrupted one-shot work failed rather than phantom-running. Never report success before the gates return proven. Local auth and local repositories are opt-in via `DRIFTLOCK_ALLOW_LOCAL_AUTH` / `DRIFTLOCK_ALLOW_LOCAL_REPOS` and must stay off in production. GitHub webhooks are rejected without a valid HMAC, and OAuth tokens are encrypted at rest with `DRIFTLOCK_SECRET`.
+Backend rules: the backend layer never re-implements detection, matching, or proof — it calls `src/scan.ts`, `src/contract/`, `src/agent/`, and the existing CLIs' modules. Every query is scoped by `user_id`; an id alone must never reach another account's data. Jobs are durable rows: sync and PR refresh may retry, investigation/remediation/PR creation are one-shot, and a startup recovery must mark interrupted one-shot work failed rather than phantom-running. Never report success before the gates return proven. Local auth and local repositories are opt-in via `INIFORE_ALLOW_LOCAL_AUTH` / `INIFORE_ALLOW_LOCAL_REPOS` (legacy `DRIFTLOCK_*` fallback) and must stay off in production. GitHub webhooks are rejected without a valid HMAC, and OAuth tokens are encrypted at rest with `INIFORE_SECRET` (legacy `DRIFTLOCK_SECRET`).

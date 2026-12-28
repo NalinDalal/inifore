@@ -4,13 +4,13 @@ import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createApp } from '../src/web/app.ts';
-import { loadConfig, type WebConfig } from '../src/web/config.ts';
-import { openDatabase } from '../src/web/db.ts';
-import { startWorker, type Worker } from '../src/web/jobs.ts';
-import { createHandlers } from '../src/web/worker.ts';
-import { git, isGitRepo } from '../src/web/workspaces.ts';
-import { SESSION_COOKIE } from '../src/web/auth.ts';
+import { createBackendHandler } from '../src/backend/api.ts';
+import { loadConfig, type WebConfig } from '../src/backend/config.ts';
+import { openDatabase } from '../src/backend/db.ts';
+import { startWorker, type Worker } from '../src/backend/jobs.ts';
+import { createHandlers } from '../src/backend/worker.ts';
+import { git, isGitRepo } from '../src/backend/workspaces.ts';
+import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE } from '../src/backend/auth.ts';
 import {
   buildRepositoryDispatch,
   buildRunnerJob,
@@ -245,7 +245,7 @@ async function startHarness(): Promise<Harness> {
     timeoutMs: 120_000,
     pollMs: 60_000,
   });
-  const app = createServer(createApp({ db, config }));
+  const app = createServer(createBackendHandler({ db, config }));
   await new Promise<void>((resolve, reject) => {
     app.once('error', reject);
     app.listen(port, '127.0.0.1', resolve);
@@ -273,17 +273,13 @@ async function startHarness(): Promise<Harness> {
   };
 }
 
-async function signIn(base: string): Promise<{ cookie: string; csrf: string }> {
-  const response = await fetch(`${base}/auth/bootstrap?token=runner-token`, { redirect: 'manual' });
-  assert.equal(response.status, 303);
-  const setCookie = response.headers.getSetCookie().find((value) => value.startsWith(`${SESSION_COOKIE}=`));
-  assert.ok(setCookie);
-  const cookie = setCookie.split(';')[0] ?? '';
-  const page = await fetch(`${base}/`, { headers: { cookie } });
-  const html = await page.text();
-  const csrf = /name="csrf-token" content="([^"]+)"/.exec(html)?.[1];
-  assert.ok(csrf, 'the shell must expose the CSRF token for forms');
-  return { cookie, csrf };
+async function signIn(harness: Harness): Promise<{ cookie: string; csrf: string }> {
+  const user = ensureLocalUser(harness.db);
+  const session = createSession(harness.db, user.id);
+  return {
+    cookie: `${SESSION_COOKIE}=${session.token}`,
+    csrf: csrfFor(harness.config.secret, session.session.id),
+  };
 }
 
 async function post(
@@ -292,15 +288,16 @@ async function post(
   path: string,
   fields: Record<string, string>,
 ): Promise<Response> {
-  return fetch(`${harness.base}${path}`, {
+  const apiPath = path.startsWith('/api/') ? path : '/api/v1' + path;
+  return fetch(`${harness.base}${apiPath}`, {
     method: 'POST',
-    redirect: 'manual',
     headers: {
       cookie: auth.cookie,
       origin: harness.base,
-      'content-type': 'application/x-www-form-urlencoded',
+      'content-type': 'application/json',
+      'x-csrf-token': auth.csrf,
     },
-    body: new URLSearchParams({ _csrf: auth.csrf, ...fields }).toString(),
+    body: JSON.stringify(fields),
   });
 }
 
@@ -316,9 +313,9 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
   const harness = await startHarness();
   t.after(async () => { await harness.stop(); });
 
-  const auth = await signIn(harness.base);
+  const auth = await signIn(harness);
   const repoResponse = await post(harness, auth, '/repos/local', { path: harness.repo, name: 'stripe-demo' });
-  assert.equal(repoResponse.status, 303);
+  assert.equal(repoResponse.status, 201);
   const repoRow = harness.db.prepare("SELECT * FROM repos WHERE full_name = 'stripe-demo'").get();
   assert.ok(repoRow);
   const repoId = String(repoRow.id);
@@ -329,7 +326,7 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
     kind: 'spec',
     label: 'sandbox',
   });
-  assert.equal(sourceResponse.status, 303);
+  assert.equal(sourceResponse.status, 201);
 
   await post(harness, auth, `/repos/${repoId}/sync`, {});
   await drain(harness.worker);
@@ -350,9 +347,9 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
 
   // Runner mode replaces server-side remediation with an ephemeral runner job.
   const remediate = await post(harness, auth, `/changes/${driftId}/remediate`, {});
-  assert.equal(remediate.status, 303);
-  const notice = decodeURIComponent(remediate.headers.get('location') ?? '');
-  assert.match(notice, /ephemeral runner/i);
+  assert.equal(remediate.status, 202);
+  const remediateBody = await remediate.json();
+  assert.ok(remediateBody.jobId, 'runner dispatch job queued');
   await drain(harness.worker);
   assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE type = 'remediate'").get()?.n, 0);
   assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE type = 'dispatch_runner'").get()?.n, 1);

@@ -1,12 +1,17 @@
 ## What changed upstream
 
-- Source: `unknown`
+- Source: `GET /v1/invoices 200.data[].amount_paid`
 - Detection: API drift detected
+
+### Changes (before → after)
+
+- **breaking** [schema] `GET /v1/invoices 200.data[].amount_paid`: integer → object — type changed
+- **info** [schema] `GET /v1/invoices 200.data[].amount_paid.amount`: (none) → integer — response property added
+- **info** [schema] `GET /v1/invoices 200.data[].amount_paid.currency`: (none) → string — response property added
 
 ## How it affects you
 
-- Affected/changed file: `src/invoice.mjs`
-- Affected/changed file: `test/invoice.test.mjs`
+- src/invoice.mjs:12 reads .data[0].amount_paid (field)
 
 ## What this patch does
 
@@ -17,10 +22,10 @@
 
 ## Verification (run by DriftLock, not the agent)
 
-- Base: `0aa5428b659eeda742b73b80c9a93c7d72d42134`
+- Base: `30b00bcf585bb6a4d6faebf7a8cb3db160af8139`
 - Proven: yes
 - Rounds: 1
-- PASS **red**: base 0aa5428b659eeda742b73b80c9a93c7d72d42134: tests failed (exit 1) as required
+- PASS **red**: base 30b00bcf585bb6a4d6faebf7a8cb3db160af8139: tests failed (exit 1) as required
 - PASS **green**: fixed code: tests passed (exit 0)
 - PASS **conformance**: every read under an impacted path exists in the new spec
 

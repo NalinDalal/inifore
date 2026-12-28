@@ -27,6 +27,8 @@ node src/cli.ts endpoints /tmp/inifore-audit/repos/openai-quickstart-node --json
 - `before-after.md` - before/after comparison.
 - `drift-case-study.md` - historical/local drift case study.
 - `summary.md` - overall validation summary.
+- `stripe-webhook-proof/` - complete Stripe `account.updated` webhook product proof run: `README.md` (5 hypotheses), `proof.json`, `change-detail.json`, `investigation.json`, `remediation.patch`, `run/backend-frontend.txt`. Reproduce with `node scripts/verify-stripe-webhook.mjs`.
+- `github-webhook-proof/` - live GitHub-connected proof run on `NalinDalal/driftlock-acceptance-fixture` (branch `stripe-webhook-proof`): `README.md`, `proof.json`, `change-detail.json`, `investigation.json`, `remediation.patch`, `pull-request.json` (draft PR #5), `reproduce.md`.
 
 ## Notes
 

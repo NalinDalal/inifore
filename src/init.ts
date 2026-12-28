@@ -10,9 +10,9 @@ import { observe } from './observer/observe.ts';
 import { toMarkdown } from './report.ts';
 import { scan } from './scan.ts';
 import { walk } from './walk.ts';
-import { discoverRepository, discoverySummary } from './web/discovery.ts';
-import type { DiscoveryResult } from './web/discovery.ts';
-import { readRepoConfig } from './web/repoSources.ts';
+import { discoverRepository, discoverySummary } from './backend/discovery.ts';
+import type { DiscoveryResult } from './backend/discovery.ts';
+import { readRepoConfig } from './backend/repoSources.ts';
 
 export interface InitOptions {
   repo: string;

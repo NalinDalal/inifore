@@ -128,11 +128,11 @@ async function openDraftPrIfConfigured(input: {
   env: NodeJS.ProcessEnv;
   fetchImpl?: RunnerFetch;
 }): Promise<string | null> {
-  const token = input.env.DRIFTLOCK_PR_TOKEN ?? input.env.GITHUB_TOKEN ?? null;
+  const token = input.env.INIFORE_PR_TOKEN ?? input.env.DRIFTLOCK_PR_TOKEN ?? input.env.GITHUB_TOKEN ?? null;
   const { owner, name, cloneUrl } = input.job.repo;
   if (!input.job.task.createPr || !token || !owner || !name || !cloneUrl) return null;
   try {
-    const { openDraftPullRequest } = await import('../web/github.ts');
+    const { openDraftPullRequest } = await import('../backend/github.ts');
     const changes = [];
     for (const path of input.packaged.files) {
       const content = await readFile(join(input.checkout, path), 'utf8');

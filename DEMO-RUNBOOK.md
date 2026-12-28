@@ -30,9 +30,10 @@ GitHub App (real install + draft PR):
 
 ## 2) Start
 ```sh
-npm run web
+npm run backend     # API daemon on http://127.0.0.1:4321
+npm run frontend    # web client on http://127.0.0.1:4322
 ```
-Open: `http://127.0.0.1:4321` (or your `PORT`/`HOST`).
+Open: `http://127.0.0.1:4322` (backend at `http://127.0.0.1:4321`).
 
 ## 3) Demo sequence (local, no GitHub)
 1. Open `http://127.0.0.1:4321/login` → “Continue locally”.

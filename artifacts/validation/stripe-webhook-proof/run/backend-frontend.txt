@@ -1,0 +1,5 @@
+[frontend] [inifore-frontend] listening on http://127.0.0.1:52781 (static client; backend is separate)
+[backend] [inifore-backend] listening on http://127.0.0.1:52780 (api/v1)
+[backend] [inifore-backend] data directory: <workdir>/data
+[backend] [inifore-backend] agent: opencode run
+[inifore-backend] auto-sync: disabled | autopilot: false

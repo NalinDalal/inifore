@@ -1,6 +1,8 @@
 # Architecture
 
-DriftLock is a harness: deterministic systems collect evidence and enforce safety; agents interpret and act.
+> **Status: frozen.** The canonical process/API architecture is documented in [docs/architecture.md](docs/architecture.md): an independent backend daemon owns state and execution, and web/CLI clients are replaceable API clients. This file covers the detection, evidence, and proof engine inside that architecture. Do not restructure the process architecture without a concrete requirement or reproducible defect.
+
+Inifore is a harness: deterministic systems collect evidence and enforce safety; agents interpret and act.
 
 ```text
 Provider sources (changelog/spec/docs/releases)
@@ -52,7 +54,9 @@ Agents never grade their own work. A structurally valid but wrong decision is st
 - `src/agentic.ts` - agentic control plane (ingest -> triage -> investigate -> affected-only remediate).
 - `src/fix.ts`, `src/prove.ts`, `src/pr.ts` - existing remediation/proof/delivery harness (unchanged boundary).
 - `src/runner.ts`, `src/runner/` - runner protocol: signed job contract, execution (`runJob`), dispatch and signed callback (`protocol.ts`, `dispatch.ts`).
-- `src/web/` - control-plane server: provider sync, evidence, triage jobs, UI, GitHub App; can dispatch remediation to ephemeral runners (`dispatch_runner`) that report back through signed callbacks.
+- `src/backend/` - independent backend daemon: provider sync, evidence, triage jobs, GitHub App, AI credentials, durable jobs, scheduler, SSE; can dispatch remediation to ephemeral runners (`dispatch_runner`) that report back through signed callbacks.
+- `frontend/index.html`, `src/frontend/main.ts` - static API-client web UI served separately from the backend.
+- `src/cli-api.ts` - API-only CLI client.
 
 ## Safety rules
 

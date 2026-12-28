@@ -1,0 +1,59 @@
+diff --git a/src/webhook.mjs b/src/webhook.mjs
+index f2ce2d4..38cf84a 100644
+--- a/src/webhook.mjs
++++ b/src/webhook.mjs
+@@ -11,11 +11,23 @@ const STRIPE_API = 'https://api.stripe.com/v1/accounts';
+  */
+ export function classifyAccount(event) {
+   const account = event.data.object;
++  const errors = account.requirements?.errors ?? [];
++  const currentlyDue = account.requirements?.currently_due ?? [];
++  const pastDue = account.requirements?.past_due ?? [];
++  const eventuallyDue = account.requirements?.eventually_due ?? [];
++  const isBlocked = errors.some((error) => {
++    const requirement = error.requirement;
++    return (
++      currentlyDue.includes(requirement) ||
++      pastDue.includes(requirement) ||
++      !eventuallyDue.includes(requirement)
++    );
++  });
+   return {
+     accountId: account.id,
+-    status: (account.requirements?.errors ?? []).length > 0 ? 'blocked' : 'active',
+-    errors: account.requirements?.errors ?? [],
+-    eventuallyDue: account.requirements?.eventually_due ?? [],
++    status: isBlocked ? 'blocked' : 'active',
++    errors,
++    eventuallyDue,
+   };
+ }
+ 
+diff --git a/test/webhook.test.mjs b/test/webhook.test.mjs
+index 8249632..7f2ac24 100644
+--- a/test/webhook.test.mjs
++++ b/test/webhook.test.mjs
+@@ -16,3 +16,23 @@ test('handleAccountUpdated reports account id', () => {
+   const event = { data: { object: { id: 'acct_3', requirements: { errors: [], eventually_due: [] } } } };
+   assert.equal(handleAccountUpdated(event).accountId, 'acct_3');
+ });
++
++test('eventually due error does not block account and is retained', () => {
++  const error = { requirement: 'business_profile.url', code: 'invalid_url' };
++  const event = {
++    data: {
++      object: {
++        id: 'acct_4',
++        requirements: {
++          errors: [error],
++          currently_due: [],
++          past_due: [],
++          eventually_due: ['business_profile.url'],
++        },
++      },
++    },
++  };
++  const result = classifyAccount(event);
++  assert.equal(result.status, 'active');
++  assert.deepEqual(result.errors, [error]);
++});

@@ -249,7 +249,7 @@ async function validateConfiguration(
   }
   const parsed = parseAgentCmd(testCommand);
   if (!parsed.executable) {
-    return { ok: false, error: 'test command is empty; provide --test <cmd> or configure DRIFTLOCK_TEST_CMD' };
+    return { ok: false, error: 'test command is empty; provide --test <cmd> or configure INIFORE_TEST_CMD' };
   }
   return { ok: true };
 }

@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { createBackendHandler } from '../src/backend/api.ts';
+import { loadConfig } from '../src/backend/config.ts';
+import { openDatabase } from '../src/backend/db.ts';
+import { createApiKey } from '../src/backend/ai/credentials.ts';
+
+function seed(db: ReturnType<typeof openDatabase>): { key1: string; key2: string; writeKey: string } {
+  const now = new Date().toISOString();
+  db.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('u1', 'u1', now);
+  db.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('u2', 'u2', now);
+  db.prepare(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
+    VALUES ('r1', 'u1', 'github', 'o', 'r', 'o/r', '/tmp/ws', 'main', 1, ?)`).run(now);
+  const payload = JSON.stringify({
+    id: 'Stripe:spec#old..new', provider: 'Stripe', sourceId: 'Stripe:spec', sourceKind: 'spec', signal: 'spec',
+    detectedAt: now, status: 'new', summary: 'Stripe: 1 breaking',
+    before: { snapshotId: 's1', hash: 'h1', fetchedAt: now, url: 'http://127.0.0.1:9/spec.json' },
+    after: { snapshotId: 's2', hash: 'h2', fetchedAt: now, url: 'http://127.0.0.1:9/spec.json' },
+    drift: [{ source: 'Stripe:spec', kind: 'breaking', category: 'schema', path: 'GET /v1/customers/{id} 200.username', before: 'string', after: null, detail: 'response property removed' }],
+    citations: [],
+  });
+  const impacts = JSON.stringify([{
+    event: { source: 'Stripe:spec', kind: 'breaking', category: 'schema', path: 'GET /v1/customers/{id} 200.username', before: 'string', after: null, detail: 'response property removed' },
+    contract: { file: 'src/api/users.ts', line: 12, source: 'property-access', provider: 'Stripe', target: 'https://api.stripe.com/v1/customers/1', snippet: 'body.username', fields: [] },
+    field: { path: 'username', type: 'unknown', line: 12 }, confidence: 'exact',
+  }]);
+  db.prepare(`INSERT INTO drift_events (id, repo_id, user_id, provider, event_key, source_id, source_kind, summary, severity, detected_at, payload, impacts, created_at)
+    VALUES ('d1', 'r1', 'u1', 'Stripe', 'k1', 'Stripe:spec', 'spec', 'Stripe: 1 breaking', 'breaking', ?, ?, ?, ?)`)
+    .run(now, payload, impacts, now);
+  return {
+    key1: createApiKey(db, { userId: 'u1', name: 'owner', scopes: ['read'] }).rawKey,
+    key2: createApiKey(db, { userId: 'u2', name: 'other', scopes: ['read'] }).rawKey,
+    writeKey: createApiKey(db, { userId: 'u1', name: 'writer', scopes: ['write'] }).rawKey,
+  };
+}
+
+async function start() {
+  const db = openDatabase(':memory:');
+  const keys = seed(db);
+  const config = loadConfig({
+    DRIFTLOCK_SECRET: 'backend-api-test-secret',
+    DRIFTLOCK_PUBLIC_URL: 'http://127.0.0.1:4321',
+    DRIFTLOCK_AGENT_CMD: undefined,
+    DRIFTLOCK_MANAGED_AI_API_KEY: undefined,
+  });
+  const server = createServer(createBackendHandler({ db, config }));
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const addr = server.address();
+  if (!addr || typeof addr === 'string') throw new Error('no port');
+  return {
+    base: `http://127.0.0.1:${addr.port}`,
+    ...keys,
+    async stop() {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      db.close();
+    },
+  };
+}
+
+test('backend health is public and identifies the API version', async () => {
+  const h = await start();
+  try {
+    const res = await fetch(`${h.base}/api/v1/healthz`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.service, 'inifore-backend');
+    assert.equal(body.apiVersion, 1);
+  } finally { await h.stop(); }
+});
+
+test('backend repos/available is not shadowed by the repository id route', async () => {
+  const h = await start();
+  try {
+    assert.equal((await fetch(`${h.base}/api/v1/repos/available`)).status, 401);
+    const res = await fetch(`${h.base}/api/v1/repos/available`, { headers: { authorization: `Bearer ${h.key1}` } });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.githubReady, false);
+    assert.deepEqual(body.installations, []);
+    assert.deepEqual(body.repos, []);
+  } finally { await h.stop(); }
+});
+
+test('backend dashboard requires auth and scopes data to the key owner', async () => {
+  const h = await start();
+  try {
+    assert.equal((await fetch(`${h.base}/api/v1/dashboard`)).status, 401);
+    const mine = await (await fetch(`${h.base}/api/v1/dashboard`, { headers: { authorization: `Bearer ${h.key1}` } })).json();
+    assert.equal(mine.repos.length, 1);
+    assert.equal(mine.repos[0].fullName, 'o/r');
+    assert.equal(mine.repos[0].workspace, undefined);
+    assert.equal(mine.attention[0].headline, 'GET /v1/customers/{id}');
+    assert.equal(mine.attention[0].impactCount, 1);
+    const other = await (await fetch(`${h.base}/api/v1/dashboard`, { headers: { authorization: `Bearer ${h.key2}` } })).json();
+    assert.equal(other.repos.length, 0);
+    assert.equal(other.attention.length, 0);
+  } finally { await h.stop(); }
+});
+
+test('backend change detail separates deterministic impacts from AI investigation', async () => {
+  const h = await start();
+  try {
+    const res = await fetch(`${h.base}/api/v1/changes/d1`, { headers: { authorization: `Bearer ${h.key1}` } });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.deterministic.impacts[0].file, 'src/api/users.ts');
+    assert.equal(body.deterministic.impacts[0].line, 12);
+    assert.equal(body.ai.investigation, null);
+    assert.equal(body.remediation, null);
+    assert.equal(body.pullRequest, null);
+    const foreign = await fetch(`${h.base}/api/v1/changes/d1`, { headers: { authorization: `Bearer ${h.key2}` } });
+    assert.equal(foreign.status, 404);
+  } finally { await h.stop(); }
+});
+
+test('backend write endpoints enforce scope and state gates', async () => {
+  const h = await start();
+  try {
+    const write = await fetch(`${h.base}/api/v1/repos/r1/sync`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${h.key1}`, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(write.status, 403); // read-scope key cannot write
+
+    const investigate = await fetch(`${h.base}/api/v1/changes/d1/investigate`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${h.key1}`, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(investigate.status, 403);
+
+    const badRepo = await fetch(`${h.base}/api/v1/repos`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${h.key1}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ owner: 'bad owner!', name: 'x' }),
+    });
+    assert.equal(badRepo.status, 403);
+
+    const me = await (await fetch(`${h.base}/api/v1/auth/me`, { headers: { authorization: `Bearer ${h.key1}` } })).json();
+    assert.equal(me.user.login, 'u1');
+    assert.equal(me.via, 'api-key');
+  } finally { await h.stop(); }
+});
+
+test('backend write-scope key can queue a sync job', async () => {
+  const h = await start();
+  try {
+    const res = await fetch(`${h.base}/api/v1/repos/r1/sync`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${h.writeKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(res.status, 202);
+    const body = await res.json();
+    assert.ok(body.jobId);
+    const job = await (await fetch(`${h.base}/api/v1/jobs/${body.jobId}`, { headers: { authorization: `Bearer ${h.key1}` } })).json();
+    assert.equal(job.id, body.jobId);
+    assert.equal(job.type, 'sync_repo');
+
+    const investigate = await fetch(`${h.base}/api/v1/changes/d1/investigate`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${h.writeKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(investigate.status, 409); // no AI provider configured in this harness
+  } finally { await h.stop(); }
+});
+
+test('backend SSE sends an initial jobs snapshot', async () => {
+  const h = await start();
+  const controller = new AbortController();
+  try {
+    const res = await fetch(`${h.base}/api/v1/events`, {
+      headers: { authorization: `Bearer ${h.key1}`, accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /text\/event-stream/);
+    const reader = res.body!.getReader();
+    const first = await reader.read();
+    const text = new TextDecoder().decode(first.value ?? new Uint8Array());
+    assert.match(text, /event: snapshot/);
+    controller.abort();
+  } finally {
+    controller.abort();
+    await h.stop();
+  }
+});
+
+test('backend allows CORS preflight only from the dev frontend origin', async () => {
+  const h = await start();
+  try {
+    const res = await fetch(`${h.base}/api/v1/dashboard`, {
+      method: 'OPTIONS',
+      headers: { origin: 'http://127.0.0.1:4322', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization' },
+    });
+    assert.equal(res.status, 204);
+    assert.equal(res.headers.get('access-control-allow-origin'), 'http://127.0.0.1:4322');
+    const evil = await fetch(`${h.base}/api/v1/dashboard`, {
+      method: 'OPTIONS',
+      headers: { origin: 'http://evil.example.com', 'access-control-request-method': 'GET' },
+    });
+    assert.equal(evil.headers.get('access-control-allow-origin'), null);
+  } finally { await h.stop(); }
+});

@@ -1,0 +1,85 @@
+{
+  "drift": {
+    "id": "drift_ufltwhsrhx1i",
+    "provider": "Stripe",
+    "severity": "breaking",
+    "detectedAt": "2026-12-28T17:26:25.962Z",
+    "sourceKind": "spec",
+    "headline": "POST /webhooks/account.updated",
+    "changeLine": "200.data.object.requirements.errors: Previously only errors for currently_du… → Now also includes errors whose requirem… (documented breaking behavior change (field now covers additional values))",
+    "classification": "affected",
+    "investigationStatus": "succeeded",
+    "remediationStatus": "proven",
+    "hasPr": false,
+    "impactCount": 1,
+    "repoId": "repo_vxweavg6dkfx",
+    "repoFullName": "stripe-webhook-demo"
+  },
+  "repo": {
+    "id": "repo_vxweavg6dkfx",
+    "fullName": "stripe-webhook-demo",
+    "source": "local",
+    "defaultBranch": "main",
+    "monitoring": true,
+    "lastSyncedAt": "2026-12-28T17:26:25.965Z",
+    "lastSyncStatus": "ok",
+    "lastSyncError": "discovery: Stripe contract is floating (latest spec) because no explicit apiVersion was found; pin apiVersion for version-precise monitoring.",
+    "providers": [
+      "Stripe"
+    ],
+    "sources": 1,
+    "changes": 1,
+    "breaking": 1
+  },
+  "deterministic": {
+    "impacts": [
+      {
+        "file": "src/webhook.mjs",
+        "line": 16,
+        "field": "requirements.errors",
+        "confidence": "field",
+        "snippet": "const pastDue = account.requirements?.past_due ?? [];"
+      }
+    ]
+  },
+  "ai": {
+    "investigation": {
+      "status": "succeeded",
+      "classification": "affected",
+      "confidence": "high",
+      "summary": "Stripe's account.updated webhook now populates data.object.requirements.errors with errors whose requirement value is in eventually_due. This repository's classifyAccount derives account status from whether requirements.errors is non-empty, so accounts with only eventually_due errors (not currently_due/past_due) will now be incorrectly reported as 'blocked'. The handler needs to distinguish currently_due/past_due errors from eventually_due-only errors when determining status."
+    }
+  },
+  "remediation": {
+    "status": "proven",
+    "proven": true,
+    "gates": [
+      {
+        "name": "red",
+        "passed": true,
+        "detail": "base c6afc57b48efb4636e59c6beb11c50fd22f98078: tests failed (exit 1) as required"
+      },
+      {
+        "name": "green",
+        "passed": true,
+        "detail": "fixed code: tests passed (exit 0)"
+      },
+      {
+        "name": "conformance",
+        "passed": true,
+        "detail": "every read under an impacted path exists in the new spec"
+      }
+    ],
+    "changedFiles": [
+      "src/webhook.mjs",
+      "test/webhook.test.mjs",
+      ".driftlock/packet.json",
+      ".driftlock/packet.md",
+      ".driftlock/self-proof.json"
+    ],
+    "integrityPreserved": true,
+    "diff": "diff --git a/src/webhook.mjs b/src/webhook.mjs\nindex f2ce2d4..38cf84a 100644\n--- a/src/webhook.mjs\n+++ b/src/webhook.mjs\n@@ -11,11 +11,23 @@ const STRIPE_API = 'https://api.stripe.com/v1/accounts';\n  */\n export function classifyAccount(event) {\n   const account = event.data.object;\n+  const errors = account.requirements?.errors ?? [];\n+  const currentlyDue = account.requirements?.currently_due ?? [];\n+  const pastDue = account.requirements?.past_due ?? [];\n+  const eventuallyDue = account.requirements?.eventually_due ?? [];\n+  const isBlocked = errors.some((error) => {\n+    const requirement = error.requirement;\n+    return (\n+      currentlyDue.includes(requirement) ||\n+      pastDue.includes(requirement) ||\n+      !eventuallyDue.includes(requirement)\n+    );\n+  });\n   return {\n     accountId: account.id,\n-    status: (account.requirements?.errors ?? []).length > 0 ? 'blocked' : 'active',\n-    errors: account.requirements?.errors ?? [],\n-    eventuallyDue: account.requirements?.eventually_due ?? [],\n+    status: isBlocked ? 'blocked' : 'active',\n+    errors,\n+    eventuallyDue,\n   };\n }\n \ndiff --git a/test/webhook.test.mjs b/test/webhook.test.mjs\nindex 8249632..7f2ac24 100644\n--- a/test/webhook.test.mjs\n+++ b/test/webhook.test.mjs\n@@ -16,3 +16,23 @@ test('handleAccountUpdated reports account id', () => {\n   const event = { data: { object: { id: 'acct_3', requirements: { errors: [], eventually_due: [] } } } };\n   assert.equal(handleAccountUpdated(event).accountId, 'acct_3');\n });\n+\n+test('eventually due error does not block account and is retained', () => {\n+  const error = { requirement: 'business_profile.url', code: 'invalid_url' };\n+  const event = {\n+    data: {\n+      object: {\n+        id: 'acct_4',\n+        requirements: {\n+          errors: [error],\n+          currently_due: [],\n+          past_due: [],\n+          eventually_due: ['business_profile.url'],\n+        },\n+      },\n+    },\n+  };\n+  const result = classifyAccount(event);\n+  assert.equal(result.status, 'active');\n+  assert.deepEqual(result.errors, [error]);\n+});\n",
+    "error": null
+  },
+  "pullRequest": null
+}

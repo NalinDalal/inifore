@@ -383,7 +383,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
     }
 
     if (!args.agent && !args.toolStep && !args.model) {
-      const missing = 'no agent command is configured; set DRIFTLOCK_AGENT_CMD on the server';
+      const missing = 'no agent command is configured; set INIFORE_AGENT_CMD on the server';
       console.error('missing --agent <cmd> (or use --prepare to only write the packet)');
       return await fail(missing, 2, null, packetPath);
     }

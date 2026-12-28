@@ -12,7 +12,7 @@
           {
             "name": "red",
             "passed": true,
-            "detail": "base 0aa5428b659eeda742b73b80c9a93c7d72d42134: tests failed (exit 1) as required"
+            "detail": "base 30b00bcf585bb6a4d6faebf7a8cb3db160af8139: tests failed (exit 1) as required"
           },
           {
             "name": "green",
@@ -49,7 +49,7 @@
       {
         "name": "red",
         "passed": true,
-        "detail": "base 0aa5428b659eeda742b73b80c9a93c7d72d42134: tests failed (exit 1) as required"
+        "detail": "base 30b00bcf585bb6a4d6faebf7a8cb3db160af8139: tests failed (exit 1) as required"
       },
       {
         "name": "green",

@@ -8,8 +8,11 @@ export const ENV_ALLOWLIST = new Set<string>([
   'NODE_ENV',
   'CI',
   // Agent configuration (already separated via DRIFTLOCK_AGENT_CMD)
+  'INIFORE_AGENT_CMD',
   'DRIFTLOCK_AGENT_CMD',
+  'INIFORE_AGENT_TIMEOUT_MS',
   'DRIFTLOCK_AGENT_TIMEOUT_MS',
+  'INIFORE_AGENT_MAX_ROUNDS',
   'DRIFTLOCK_AGENT_MAX_ROUNDS',
   // Detection/runtime variables (safe to expose)
   'NODE_OPTIONS',
@@ -34,6 +37,11 @@ export function isEnvAllowed(varName: string): boolean {
     'PASSWORD',
     'API_KEY',
     'PRIVATE_KEY',
+    'INIFORE_SECRET',
+    'INIFORE_MANAGED_AI_',
+    'DRIFTLOCK_SECRET',
+    'DRIFTLOCK_MANAGED_AI_',
+    'GITHUB_',
     'ACCESS_TOKEN',
     'REFRESH_TOKEN',
     'SESSION',

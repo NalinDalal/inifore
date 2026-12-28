@@ -1,23 +1,30 @@
-# DriftLock web app
+# Inifore web app and backend
 
-A browser workspace over the same engine: sign in, connect a repository, watch provider changes, read the investigation, review the proof gates, and open a draft pull request. No terminal, and no second copy of the detection logic — the web layer calls `scan`, `captureContracts`, `ingest`, `matchImpacts`, `buildInvestigationPacket`, `runFix`, and the PR packaging code exactly as the CLIs do.
+> **Status: frozen.** The process architecture, API contract, and enforcement rules are defined in [docs/architecture.md](docs/architecture.md). The backend daemon owns all state and execution; this document covers operating it and the browser workflow. Do not reintroduce SSR routes or backend imports into clients.
+
+A browser workspace over the same engine: sign in, connect a repository, watch provider changes, read the investigation, review the proof gates, and open a draft pull request. No terminal, and no second copy of the detection logic — the backend layer calls `scan`, `captureContracts`, `ingest`, `matchImpacts`, `buildInvestigationPacket`, `runFix`, and the PR packaging code exactly as the CLIs do.
 
 ```
-src/web/
-  server.ts        entry point: config, database, worker, HTTP
-  app.ts           routes for pages, actions, OAuth, webhooks, job API
+src/backend/       independent API daemon (owns DB, worker, scheduler, SSE)
+  main.ts          entry point: config, database, recovery, worker, scheduler, HTTP
+  api.ts           versioned /api/v1/* JSON routes, auth, SSE, writes
+  routes/          github (install + webhook), aiSettings, api (runner/jobs/health), context
   db.ts            SQLite schema, row mapping, authorization-scoped getters
   auth.ts          hashed sessions, CSRF, local and GitHub users
+  apiAuth.ts       bearer dl_live_ API keys + cookie/CSRF auth for API routes
   crypto.ts        AES-256-GCM token encryption, HMAC, constant-time compare
-  http.ts          router, cookies, form parsing, origin guard, headers
+  http.ts          router, cookies, origin guard, headers
   github.ts        App JWT, webhook verification, OAuth, installs, draft PRs
   jobs.ts          durable queue: dedupe, retry policy, heartbeats, recovery
   workspaces.ts    local/GitHub workspaces, path guard, git, patch capture
   worker.ts        job handlers for sync, investigate, remediate, dispatch_runner, PR, refresh
   pipeline/        sync, investigate, remediate, runnerDispatch, runnerCallback, pullRequest
-  queries.ts       read models for the screens
-  views/           server-rendered HTML (no client framework, no build step)
-  assets/          app.css, app.js, favicon
+  queries.ts       read models for the JSON API
+  models.ts        response DTO types (never expose secrets/internal config)
+  ai/              BYOK + managed AI credentials, adapters
+frontend/index.html  static API client (all screens, no build step, no SSR)
+src/frontend/main.ts static dev server for the frontend (:4322)
+src/cli-api.ts       API-only CLI client
 ```
 
 The runner contract lives in `src/runner.ts` and `src/runner/`: protocol types and HMAC token derivation (`protocol.ts`), job execution (`runJob.ts`), and server-side dispatch/callback HTTP (`dispatch.ts`).
@@ -27,21 +34,20 @@ The runner contract lives in `src/runner.ts` and `src/runner/`: protocol types a
 Requires Node 24+ (developed on Node 26) and git. There are no runtime dependencies and no build step.
 
 ```bash
-cp .env.example .env            # optional; the server reads the environment
-DRIFTLOCK_ALLOW_LOCAL_AUTH=1 \
-DRIFTLOCK_ALLOW_LOCAL_REPOS=1 \
-DRIFTLOCK_DATA_DIR=.driftlock/web \
-DRIFTLOCK_AGENT_CMD="opencode run" \
-node src/web/server.ts
+cp .env.example .env            # optional; npm scripts load it with --env-file-if-exists
+INIFORE_ALLOW_LOCAL_AUTH=1 \
+INIFORE_ALLOW_LOCAL_REPOS=1 \
+INIFORE_DATA_DIR=.driftlock/web \
+INIFORE_AGENT_CMD="opencode run" \
+npm run backend
+npm run frontend                # http://127.0.0.1:4322
 ```
 
-Open <http://127.0.0.1:4321>. With `DRIFTLOCK_ALLOW_LOCAL_AUTH=1` the login page offers **Continue as local operator**. For scripted runs, `DRIFTLOCK_BOOTSTRAP_TOKEN` authorizes `GET /auth/bootstrap?token=...` once; use it only on a machine you control.
-
-`DRIFTLOCK_ALLOW_LOCAL_AUTH` and `DRIFTLOCK_ALLOW_LOCAL_REPOS` are development switches. In production, sign-in is GitHub OAuth and repositories come from the App installation.
+Open <http://127.0.0.1:4322>. With `INIFORE_ALLOW_LOCAL_AUTH=1` the client offers **Continue as local operator** via the backend API. `INIFORE_ALLOW_LOCAL_AUTH` and `INIFORE_ALLOW_LOCAL_REPOS` are development switches and are off in production; in production sign-in is GitHub OAuth and repositories come from the App installation.
 
 ### Local sandbox against a Stripe-shaped spec
 
-The acceptance test in `test/web-e2e.test.ts` does this automatically. By hand:
+The acceptance test in `test/api-e2e.test.ts` does this automatically. By hand:
 
 1. Copy `examples/stripe-demo/repo` somewhere, `git init`, commit.
 2. Serve `examples/stripe-demo/specs/old.json` at `http://127.0.0.1:8899/spec.json`.
@@ -59,7 +65,7 @@ Create one App per deployment, under the account or organization that will own t
 
 1. **Create the App**: GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
    - Homepage URL: your deployment URL.
-   - Callback URL: `https://<host>/auth/github/callback`
+   - Callback URL: `https://<host>/api/v1/auth/github/callback`
    - Setup URL (optional): `https://<host>/github/install/callback`, with **Redirect on update** checked.
    - Webhook URL: `https://<host>/webhooks/github`
    - Webhook secret: a long random value.
@@ -91,7 +97,7 @@ DRIFTLOCK_AGENT_CMD="opencode run"
 
 ### What the pull request action does
 
-`POST /changes/:id/pull-request` refuses unless all of the following hold: the remediation is `proven`, the repository is GitHub-connected with a live installation, and the App is configured. It then creates a **draft** pull request from a branch named `driftlock/<provider>-<short-id>`, with the gates and caveats in the body. It never merges, force-pushes, or deploys. Webhook events update the stored PR state.
+`POST /api/v1/changes/:id/create-pr` refuses unless all of the following hold: the remediation is `proven`, the repository is GitHub-connected with a live installation, and the App is configured. It then creates a **draft** pull request from a branch named `driftlock/<provider>-<short-id>`, with the gates and caveats in the body. It never merges, force-pushes, or deploys. Webhook events update the stored PR state.
 
 ## Ephemeral runner mode
 
@@ -111,11 +117,11 @@ In runner mode `DRIFTLOCK_AGENT_CMD` is still configured on the server: it is th
 - **Timeouts**: `DRIFTLOCK_JOB_TIMEOUT_MS` bounds each job; `DRIFTLOCK_AGENT_TIMEOUT_MS` bounds the external agent. A timeout fails the job, never reports success.
 - **Artifacts**: `packet.json`, `decision.json`, `agent.log`, `run.json` are served through an allowlist scoped to the owning account. Anything else is a 404.
 - **Data**: SQLite at `$DRIFTLOCK_DATA_DIR/driftlock.db`; workspaces under `$DRIFTLOCK_DATA_DIR/workspaces`; run artifacts under `$DRIFTLOCK_DATA_DIR/runs`. Back up the data directory to preserve history.
-- **Health**: `GET /healthz` reports `{ ok, githubApp, agent }` without exposing secrets.
+- **Health**: `GET /api/v1/healthz` reports `{ ok, githubApp, agent }` without exposing secrets; `/healthz` is the legacy alias.
 
 ## Verification status
 
-Covered by automated tests (`npm test`, 147 tests):
+Covered by automated tests (`npm test`):
 
 - the full acceptance path over HTTP with a real git checkout and a locally served spec: connect → baseline → real spec swap → breaking change with a matched `file:line` → investigate → three passing gates → refusal to open a local PR;
 - the runner simulation: server dispatch (`dispatch_runner`) → local HTTP runner endpoint → engine execution with the scripted agent → signed callback → `proven` remediation; plus token/payload validation, job fetch auth, forged-signature refusal, and downgrade of an unproven success claim;

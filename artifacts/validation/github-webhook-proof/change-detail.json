@@ -1,0 +1,92 @@
+{
+  "detected": {
+    "drift": {
+      "id": "drift_zyxqtv1kckr0",
+      "provider": "Stripe",
+      "severity": "breaking",
+      "detectedAt": "2026-12-28T17:33:12.290Z",
+      "sourceKind": "spec",
+      "headline": "POST /webhooks/account.updated",
+      "changeLine": "200.data.object.requirements.errors: Previously only errors for currently_du… → Now also includes errors whose requirem… (documented breaking behavior change (field now covers additional values))",
+      "classification": null,
+      "investigationStatus": null,
+      "remediationStatus": null,
+      "hasPr": false,
+      "impactCount": 1,
+      "repoId": "repo_t6adrijnclzd",
+      "repoFullName": "NalinDalal/driftlock-acceptance-fixture"
+    },
+    "repo": {
+      "id": "repo_t6adrijnclzd",
+      "fullName": "NalinDalal/driftlock-acceptance-fixture",
+      "source": "github",
+      "defaultBranch": "stripe-webhook-proof",
+      "monitoring": true,
+      "lastSyncedAt": "2026-12-28T17:33:12.295Z",
+      "lastSyncStatus": "ok",
+      "lastSyncError": "discovery: Stripe contract is floating (latest spec) because no explicit apiVersion was found; pin apiVersion for version-precise monitoring.",
+      "providers": [
+        "Stripe"
+      ],
+      "sources": 1,
+      "changes": 1,
+      "breaking": 1
+    },
+    "deterministic": {
+      "impacts": [
+        {
+          "file": "src/webhook.mjs",
+          "line": 16,
+          "field": "requirements.errors",
+          "confidence": "field",
+          "snippet": "status: (account.requirements?.errors ?? []).length > 0 ? 'blocked' : 'active',"
+        }
+      ]
+    },
+    "ai": {
+      "investigation": null
+    },
+    "remediation": null,
+    "pullRequest": null
+  },
+  "remediation": {
+    "status": "proven",
+    "proven": true,
+    "gates": [
+      {
+        "name": "red",
+        "passed": true,
+        "detail": "base abcb442e6e757f1d6cd32f908b73fe90f74a0dfd: tests failed (exit 1) as required"
+      },
+      {
+        "name": "green",
+        "passed": true,
+        "detail": "fixed code: tests passed (exit 0)"
+      },
+      {
+        "name": "conformance",
+        "passed": true,
+        "detail": "every read under an impacted path exists in the new spec"
+      }
+    ],
+    "changedFiles": [
+      "src/webhook.mjs",
+      "test/webhook.test.mjs",
+      ".driftlock/packet.json",
+      ".driftlock/packet.md",
+      ".driftlock/self-proof.json"
+    ],
+    "integrityPreserved": true,
+    "diff": "diff --git a/src/webhook.mjs b/src/webhook.mjs\nindex f2ce2d4..ea190d9 100644\n--- a/src/webhook.mjs\n+++ b/src/webhook.mjs\n@@ -4,18 +4,25 @@ const STRIPE_API = 'https://api.stripe.com/v1/accounts';\n \n /**\n  * Classifies an account from an `account.updated` event payload.\n- * Historical assumption (previous Stripe API version): requirements.errors\n- * only contains currently_due / past_due errors, so any error means blocked.\n+ * requirements.errors also includes errors whose requirement is listed in\n+ * requirements.eventually_due, so only errors that are not eventually due\n+ * (currently_due / past_due) block the account.\n  * NOTE: eventual-due errors must never be silently discarded — they are\n  * returned to the caller even when the account is not currently blocked.\n  */\n export function classifyAccount(event) {\n   const account = event.data.object;\n+  const errors = account.requirements?.errors ?? [];\n+  const eventuallyDue = account.requirements?.eventually_due ?? [];\n+  const eventuallyDueSet = new Set(eventuallyDue);\n+  const hasBlockingError = errors.some(\n+    (error) => !eventuallyDueSet.has(error.requirement),\n+  );\n   return {\n     accountId: account.id,\n-    status: (account.requirements?.errors ?? []).length > 0 ? 'blocked' : 'active',\n-    errors: account.requirements?.errors ?? [],\n-    eventuallyDue: account.requirements?.eventually_due ?? [],\n+    status: hasBlockingError ? 'blocked' : 'active',\n+    errors,\n+    eventuallyDue,\n   };\n }\n \ndiff --git a/test/webhook.test.mjs b/test/webhook.test.mjs\nindex 8249632..c311ce1 100644\n--- a/test/webhook.test.mjs\n+++ b/test/webhook.test.mjs\n@@ -12,6 +12,19 @@ test('currently due error blocks account', () => {\n   assert.equal(classifyAccount(event).status, 'blocked');\n });\n \n+test('eventually due error does not block account and is preserved', () => {\n+  const event = { data: { object: { id: 'acct_4', requirements: { errors: [{ requirement: 'business_profile.url', code: 'invalid' }], currently_due: [], eventually_due: ['business_profile.url'] } } } };\n+  const result = classifyAccount(event);\n+  assert.equal(result.status, 'active');\n+  assert.deepEqual(result.errors, [{ requirement: 'business_profile.url', code: 'invalid' }]);\n+  assert.deepEqual(result.eventuallyDue, ['business_profile.url']);\n+});\n+\n+test('eventually due error alongside currently due error still blocks account', () => {\n+  const event = { data: { object: { id: 'acct_5', requirements: { errors: [{ requirement: 'business_profile.url', code: 'invalid' }, { requirement: 'business_profile.name', code: 'missing' }], currently_due: ['business_profile.name'], eventually_due: ['business_profile.url'] } } } };\n+  assert.equal(classifyAccount(event).status, 'blocked');\n+});\n+\n test('handleAccountUpdated reports account id', () => {\n   const event = { data: { object: { id: 'acct_3', requirements: { errors: [], eventually_due: [] } } } };\n   assert.equal(handleAccountUpdated(event).accountId, 'acct_3');\n",
+    "error": null
+  },
+  "pullRequest": {
+    "id": "pr_vgkvtihog36p",
+    "status": "created",
+    "state": "open",
+    "url": "https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5",
+    "number": 5,
+    "branch": "inifore/stripe-s6lusvxksrdj-3nt6",
+    "title": "fix: handle Stripe API change (POST /webhooks/account.updated)"
+  }
+}

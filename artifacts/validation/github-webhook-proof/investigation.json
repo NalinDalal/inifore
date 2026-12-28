@@ -1,0 +1,27 @@
+{
+  "investigation": {
+    "status": "succeeded",
+    "classification": "affected",
+    "confidence": "high",
+    "summary": "Stripe is changing account.updated so requirements.errors also includes errors for requirements listed in eventually_due, not only currently_due/past_due. This repository's webhook consumer in src/webhook.mjs:16 classifies any non-empty requirements.errors as 'blocked', which will now mark accounts with only eventually_due errors as blocked. The code comment explicitly documents the old assumption. The classifier must distinguish currently_due/past_due errors from eventually_due errors, and tests should cover the new payload shape."
+  },
+  "decision": {
+    "repo": "NalinDalal/driftlock-acceptance-fixture",
+    "eventId": "Stripe:spec:stripe-webhook-proof:repo_t6adrijnclzd:5fb6603dd6#e0cebfd29c0c..0836210252c9",
+    "provider": "Stripe",
+    "classification": "affected",
+    "confidence": "high",
+    "summary": "Stripe is changing account.updated so requirements.errors also includes errors for requirements listed in eventually_due, not only currently_due/past_due. This repository's webhook consumer in src/webhook.mjs:16 classifies any non-empty requirements.errors as 'blocked', which will now mark accounts with only eventually_due errors as blocked. The code comment explicitly documents the old assumption. The classifier must distinguish currently_due/past_due errors from eventually_due errors, and tests should cover the new payload shape.",
+    "citations": [
+      "event:POST /webhooks/account.updated 200.data.object.requirements.errors — previously only errors for currently_due or past_due requirements; now also includes errors whose requirement value is listed in eventually_due (breaking schema change)",
+      "src/webhook.mjs:7-10",
+      "src/webhook.mjs:16",
+      "test/webhook.test.mjs:10-13"
+    ],
+    "impactedFiles": [
+      "src/webhook.mjs",
+      "test/webhook.test.mjs"
+    ],
+    "nextAction": "remediate"
+  }
+}

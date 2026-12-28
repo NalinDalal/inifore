@@ -1,0 +1,58 @@
+## You now have OpenCode access to DriftLock
+
+A "Dependabot for APIs" that detects provider API contract changes, finds affected code, applies fixes with an agent, and verifies independently before packaging a PR.
+
+### The Core Workflow (6 steps):
+
+1. **Initialize** — `node src/cli.ts init <repo> --out .driftlock --baseline`
+   Scans repo, captures contracts, establishes baseline snapshot
+
+2. **Observe drift** — `node src/observe.ts <repo> --watch=<url> --baseline .driftlock/baseline.json --watch-only --update`
+   Fetches current spec, diffs vs baseline, maps impacts to code
+
+3. **Build brief** — `node src/cli.ts brief <repo> --watch=<url> --baseline .driftlock/baseline.json`
+   Creates fix packet with impacted files, new shapes, acceptance criteria (A1-A7)
+
+4. **Remediation loop** — `node src/fix.ts <repo> --watch=<url> --baseline .driftlock/baseline.json --agent "<cmd>" --base HEAD --test "npm test" --allow-dirty`
+   Agent patches code + proof gates run (red/green/conformance). All 3 must pass for proven=true
+
+5. **Independent prove** — `node src/prove.ts <repo> --base HEAD --test "npm test"`
+   **Critical:** Runs red/green/conformance gates independently from agent. Only path to proven=true.
+
+6. **Package PR** — `node src/pr.ts <repo> --base HEAD --create`
+   Refuses unless proven. Creates local PR artifact for human review.
+
+### What you were likely forgetting:
+
+- **Step 5 (independent prove)** — the agent patches code, but prove gates independently verify. Without this, you cannot claim proven=true and PR will be blocked.
+
+- **Baseline must be established first** via `init --baseline` — you can't detect drift without a before/after comparison.
+
+- **Agent is external** — `inifore never calls an LLM (zero-dep)` (AGENTS.md). You supply the `--agent` command; DriftLock runs it and proves the result.
+
+- **Red gate must fail** — reverts files to base, tests must fail without the fix. This proves the test suite discriminates.
+
+- **Conformance prevents invented fields** — verifies every read field exists in the new spec.
+
+### Quick start (real repo):
+
+```bash
+node src/cli.ts init ~/my-repo --out .driftlock --baseline
+node src/observe.ts ~/my-repo --watch=http://127.0.0.1:4010/spec.json --baseline .driftlock/baseline.json --watch-only --update
+node src/cli.ts brief ~/my-repo --watch=http://127.0.0.1:4010/spec.json --baseline .driftlock/baseline.json
+node src/fix.ts ~/my-repo --watch=http://127.0.0.1:4010/spec.json --baseline .driftlock/baseline.json --agent "node --experimental-strip-types src/agent/invoke.ts" --base HEAD --test "node --test test/" --allow-dirty
+node src/prove.ts ~/my-repo --base HEAD --test "node --test test/"   # MUST show PROVEN (3/3 gates)
+node src/pr.ts ~/my-repo --base HEAD --create                 # only if proven
+```
+
+### Verified locally:
+
+```bash
+npm test          # must stay green, 112 tests
+node src/cli.ts ~/nerdbot    # scan a real repo for API usage
+node src/cli.ts demo --scenario success --out artifacts/demo   # controlled demo
+```
+
+See `DRIFTLOCK-WORKFLOW.md` for the full detailed guide. The `examples/stripe-webhook-demo/` directory has a real end-to-end fixture showing the complete pipeline.
+
+What would you like to try first?

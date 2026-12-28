@@ -1,0 +1,241 @@
+{
+  "kind": "inifore-github-product-proof",
+  "generatedAt": "2026-12-28T17:34:31.187Z",
+  "scenario": "Stripe account.updated webhook: requirements.errors now includes eventually_due requirements (2026-07-29.preview)",
+  "environment": {
+    "node": "v26.10.0",
+    "backend": "src/backend/main.ts (independent daemon)",
+    "frontend": "frontend/index.html via src/frontend/main.ts",
+    "githubRepo": "NalinDalal/driftlock-acceptance-fixture",
+    "githubBranch": "stripe-webhook-proof",
+    "githubApp": "live GitHub App installation (token minted live)",
+    "auth": "authorized GitHub user session + live GitHub OAuth token",
+    "agentCommand": "opencode run",
+    "testCommand": "node --test test/webhook.test.mjs"
+  },
+  "repo": {
+    "id": "repo_t6adrijnclzd",
+    "fullName": "NalinDalal/driftlock-acceptance-fixture",
+    "source": "github",
+    "defaultBranch": "stripe-webhook-proof",
+    "monitoring": true,
+    "lastSyncedAt": null,
+    "lastSyncStatus": null,
+    "lastSyncError": null,
+    "providers": [],
+    "sources": 0,
+    "changes": 0,
+    "breaking": 0,
+    "settings": {
+      "testCmd": null,
+      "agentProvider": null,
+      "agentModel": null,
+      "agentTimeoutMs": null,
+      "maxRounds": null,
+      "providerOverride": null,
+      "hasAgentCmd": false,
+      "hasAgentApiKey": false
+    }
+  },
+  "available": {
+    "githubReady": true,
+    "installations": [
+      {
+        "id": 198525639,
+        "accountLogin": "NalinDalal",
+        "accountType": "User"
+      }
+    ],
+    "repos": [
+      {
+        "fullName": "NalinDalal/driftlock-acceptance-fixture",
+        "defaultBranch": "main"
+      }
+    ]
+  },
+  "connected": {
+    "repoId": "repo_t6adrijnclzd",
+    "existed": false
+  },
+  "timeline": {
+    "baseline": {
+      "repoId": "repo_t6adrijnclzd",
+      "filesScanned": 14,
+      "contracts": 2,
+      "events": 0,
+      "breaking": 0,
+      "impacts": 0,
+      "sources": 1
+    },
+    "detect": {
+      "repoId": "repo_t6adrijnclzd",
+      "filesScanned": 14,
+      "contracts": 2,
+      "events": 1,
+      "breaking": 1,
+      "impacts": 1,
+      "sources": 1
+    }
+  },
+  "change": {
+    "drift": {
+      "id": "drift_zyxqtv1kckr0",
+      "provider": "Stripe",
+      "severity": "breaking",
+      "detectedAt": "2026-12-28T17:33:12.290Z",
+      "sourceKind": "spec",
+      "headline": "POST /webhooks/account.updated",
+      "changeLine": "200.data.object.requirements.errors: Previously only errors for currently_du… → Now also includes errors whose requirem… (documented breaking behavior change (field now covers additional values))",
+      "classification": null,
+      "investigationStatus": null,
+      "remediationStatus": null,
+      "hasPr": false,
+      "impactCount": 1,
+      "repoId": "repo_t6adrijnclzd",
+      "repoFullName": "NalinDalal/driftlock-acceptance-fixture"
+    },
+    "repo": {
+      "id": "repo_t6adrijnclzd",
+      "fullName": "NalinDalal/driftlock-acceptance-fixture",
+      "source": "github",
+      "defaultBranch": "stripe-webhook-proof",
+      "monitoring": true,
+      "lastSyncedAt": "2026-12-28T17:33:12.295Z",
+      "lastSyncStatus": "ok",
+      "lastSyncError": "discovery: Stripe contract is floating (latest spec) because no explicit apiVersion was found; pin apiVersion for version-precise monitoring.",
+      "providers": [
+        "Stripe"
+      ],
+      "sources": 1,
+      "changes": 1,
+      "breaking": 1
+    },
+    "deterministic": {
+      "impacts": [
+        {
+          "file": "src/webhook.mjs",
+          "line": 16,
+          "field": "requirements.errors",
+          "confidence": "field",
+          "snippet": "status: (account.requirements?.errors ?? []).length > 0 ? 'blocked' : 'active',"
+        }
+      ]
+    },
+    "ai": {
+      "investigation": null
+    },
+    "remediation": null,
+    "pullRequest": null
+  },
+  "investigation": {
+    "status": "succeeded",
+    "classification": "affected",
+    "confidence": "high",
+    "summary": "Stripe is changing account.updated so requirements.errors also includes errors for requirements listed in eventually_due, not only currently_due/past_due. This repository's webhook consumer in src/webhook.mjs:16 classifies any non-empty requirements.errors as 'blocked', which will now mark accounts with only eventually_due errors as blocked. The code comment explicitly documents the old assumption. The classifier must distinguish currently_due/past_due errors from eventually_due errors, and tests should cover the new payload shape."
+  },
+  "decision": {
+    "repo": "NalinDalal/driftlock-acceptance-fixture",
+    "eventId": "Stripe:spec:stripe-webhook-proof:repo_t6adrijnclzd:5fb6603dd6#e0cebfd29c0c..0836210252c9",
+    "provider": "Stripe",
+    "classification": "affected",
+    "confidence": "high",
+    "summary": "Stripe is changing account.updated so requirements.errors also includes errors for requirements listed in eventually_due, not only currently_due/past_due. This repository's webhook consumer in src/webhook.mjs:16 classifies any non-empty requirements.errors as 'blocked', which will now mark accounts with only eventually_due errors as blocked. The code comment explicitly documents the old assumption. The classifier must distinguish currently_due/past_due errors from eventually_due errors, and tests should cover the new payload shape.",
+    "citations": [
+      "event:POST /webhooks/account.updated 200.data.object.requirements.errors — previously only errors for currently_due or past_due requirements; now also includes errors whose requirement value is listed in eventually_due (breaking schema change)",
+      "src/webhook.mjs:7-10",
+      "src/webhook.mjs:16",
+      "test/webhook.test.mjs:10-13"
+    ],
+    "impactedFiles": [
+      "src/webhook.mjs",
+      "test/webhook.test.mjs"
+    ],
+    "nextAction": "remediate"
+  },
+  "remediation": {
+    "status": "proven",
+    "proven": true,
+    "gates": [
+      {
+        "name": "red",
+        "passed": true,
+        "detail": "base abcb442e6e757f1d6cd32f908b73fe90f74a0dfd: tests failed (exit 1) as required"
+      },
+      {
+        "name": "green",
+        "passed": true,
+        "detail": "fixed code: tests passed (exit 0)"
+      },
+      {
+        "name": "conformance",
+        "passed": true,
+        "detail": "every read under an impacted path exists in the new spec"
+      }
+    ],
+    "changedFiles": [
+      "src/webhook.mjs",
+      "test/webhook.test.mjs",
+      ".driftlock/packet.json",
+      ".driftlock/packet.md",
+      ".driftlock/self-proof.json"
+    ],
+    "integrityPreserved": true,
+    "diff": "diff --git a/src/webhook.mjs b/src/webhook.mjs\nindex f2ce2d4..ea190d9 100644\n--- a/src/webhook.mjs\n+++ b/src/webhook.mjs\n@@ -4,18 +4,25 @@ const STRIPE_API = 'https://api.stripe.com/v1/accounts';\n \n /**\n  * Classifies an account from an `account.updated` event payload.\n- * Historical assumption (previous Stripe API version): requirements.errors\n- * only contains currently_due / past_due errors, so any error means blocked.\n+ * requirements.errors also includes errors whose requirement is listed in\n+ * requirements.eventually_due, so only errors that are not eventually due\n+ * (currently_due / past_due) block the account.\n  * NOTE: eventual-due errors must never be silently discarded — they are\n  * returned to the caller even when the account is not currently blocked.\n  */\n export function classifyAccount(event) {\n   const account = event.data.object;\n+  const errors = account.requirements?.errors ?? [];\n+  const eventuallyDue = account.requirements?.eventually_due ?? [];\n+  const eventuallyDueSet = new Set(eventuallyDue);\n+  const hasBlockingError = errors.some(\n+    (error) => !eventuallyDueSet.has(error.requirement),\n+  );\n   return {\n     accountId: account.id,\n-    status: (account.requirements?.errors ?? []).length > 0 ? 'blocked' : 'active',\n-    errors: account.requirements?.errors ?? [],\n-    eventuallyDue: account.requirements?.eventually_due ?? [],\n+    status: hasBlockingError ? 'blocked' : 'active',\n+    errors,\n+    eventuallyDue,\n   };\n }\n \ndiff --git a/test/webhook.test.mjs b/test/webhook.test.mjs\nindex 8249632..c311ce1 100644\n--- a/test/webhook.test.mjs\n+++ b/test/webhook.test.mjs\n@@ -12,6 +12,19 @@ test('currently due error blocks account', () => {\n   assert.equal(classifyAccount(event).status, 'blocked');\n });\n \n+test('eventually due error does not block account and is preserved', () => {\n+  const event = { data: { object: { id: 'acct_4', requirements: { errors: [{ requirement: 'business_profile.url', code: 'invalid' }], currently_due: [], eventually_due: ['business_profile.url'] } } } };\n+  const result = classifyAccount(event);\n+  assert.equal(result.status, 'active');\n+  assert.deepEqual(result.errors, [{ requirement: 'business_profile.url', code: 'invalid' }]);\n+  assert.deepEqual(result.eventuallyDue, ['business_profile.url']);\n+});\n+\n+test('eventually due error alongside currently due error still blocks account', () => {\n+  const event = { data: { object: { id: 'acct_5', requirements: { errors: [{ requirement: 'business_profile.url', code: 'invalid' }, { requirement: 'business_profile.name', code: 'missing' }], currently_due: ['business_profile.name'], eventually_due: ['business_profile.url'] } } } };\n+  assert.equal(classifyAccount(event).status, 'blocked');\n+});\n+\n test('handleAccountUpdated reports account id', () => {\n   const event = { data: { object: { id: 'acct_3', requirements: { errors: [], eventually_due: [] } } } };\n   assert.equal(handleAccountUpdated(event).accountId, 'acct_3');\n",
+    "error": null
+  },
+  "pullRequest": {
+    "backend": {
+      "id": "pr_vgkvtihog36p",
+      "status": "created",
+      "state": "open",
+      "url": "https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5",
+      "number": 5,
+      "branch": "inifore/stripe-s6lusvxksrdj-3nt6",
+      "title": "fix: handle Stripe API change (POST /webhooks/account.updated)"
+    },
+    "github": {
+      "number": 5,
+      "url": "https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5",
+      "state": "open",
+      "draft": true,
+      "title": "fix: handle Stripe API change (POST /webhooks/account.updated)",
+      "base": "stripe-webhook-proof",
+      "head": "inifore/stripe-s6lusvxksrdj-3nt6",
+      "headSha": "6ca2c7cdf151c4f5dd96bf381c4b3a0d6960b0a7",
+      "changedFiles": 2,
+      "additions": 25,
+      "deletions": 5,
+      "body": "## What changed upstream\n\n- Provider: **Stripe**\n- Contract: `POST /webhooks/account.updated`\n- Detection: Stripe:spec:stripe-webhook-proof:repo_t6adrijnclzd:5fb6603dd6: 1 breaking\n\n### Changes (before → after)\n\n- **breaking** [schema] `POST /webhooks/account.updated 200.data.object.requirements.errors`: Previously only errors for currently_due or past_due requirements → Now also includes errors whose requirement value is listed in eventually_due — documented breaking behavior change (field now covers additional values)\n\n## How it affects you\n\n- Investigation: Stripe is changing account.updated so requirements.errors also includes errors for requirements listed in eventually_due, not only currently_due/past_due. This repository's webhook consumer in src/webhook.mjs:16 classifies any non-empty requirements.errors as 'blocked', which will now mark accounts with only eventually_due errors as blocked. The code comment explicitly documents the old assumption. The classifier must distinguish currently_due/past_due errors from eventually_due errors, and tests should cover the new payload shape. (affected, high confidence)\n- Impacted: `src/webhook.mjs`\n- Impacted: `test/webhook.test.mjs`\n- Evidence: `event:POST /webhooks/account.updated 200.data.object.requirements.errors — previously only errors for currently_due or past_due requirements; now also includes errors whose requirement value is listed in eventually_due (breaking schema change)`\n- Evidence: `src/webhook.mjs:7-10`\n- Evidence: `src/webhook.mjs:16`\n- Evidence: `test/webhook.test.mjs:10-13`\n\n## What this patch does\n\n- Updates 2 file(s) to match the changed contract and keep behavior verified.\n- Changed: `src/webhook.mjs`\n- Changed: `test/webhook.test.mjs`\n- Adds/updates regression tests: `test/webhook.test.mjs: eventually due error does not block account and is preserved`, `test/webhook.test.mjs: eventually due error alongside currently due error still blocks account`\n\n## Verification (run by Inifore, not the agent)\n\n- PASS **red**: base abcb442e6e757f1d6cd32f908b73fe90f74a0dfd: tests failed (exit 1) as required\n- PASS **green**: fixed code: tests passed (exit 0)\n- PASS **conformance**: every read under an impacted path exists in the new spec\n\n- Test integrity preserved: yes\n- Tests added: `test/webhook.test.mjs: eventually due error does not block account and is preserved`, `test/webhook.test.mjs: eventually due error alongside currently due error still blocks account`\n\n## Not verified\n\n- No live API integration was executed; verification used the spec diff, captured contracts, and the local test suite only.\n- No type checker was configured/run; structural type safety is not independently verified.\n- The red gate proves the suite discriminates between base and fix, but does not identify which specific tests failed on the base revision.\n- Agent self-proof claimed pass (test: node --test test/webhook.test.mjs).\n\n## Review\n\n- Human review is required before merging. Do not auto-merge.\n- Prepared by Inifore for `NalinDalal/driftlock-acceptance-fixture`. Inifore never merges or deploys.\n"
+    },
+    "files": [
+      {
+        "filename": "src/webhook.mjs",
+        "status": "modified",
+        "additions": 12,
+        "deletions": 5
+      },
+      {
+        "filename": "test/webhook.test.mjs",
+        "status": "modified",
+        "additions": 13,
+        "deletions": 0
+      }
+    ]
+  },
+  "mainUntouched": true,
+  "mainShaAfter": "640bce15ff238a2067fd9aab07d6f9102c9de9e1",
+  "checks": {
+    "githubRepoAvailable": true,
+    "githubRepoConnected": true,
+    "detectedBreakingChange": true,
+    "impactExact": true,
+    "investigationAffected": true,
+    "remediationProven": true,
+    "sourceChanged": true,
+    "testAdded": true,
+    "draftPrCreated": true,
+    "prContainsSourceAndTest": true,
+    "mainUntouched": true
+  },
+  "result": "PROVEN"
+}

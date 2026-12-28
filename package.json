@@ -1,7 +1,7 @@
 {
   "name": "inifore",
   "version": "0.0.1",
-  "description": "DriftLock initializer: extract an API inventory and codebase state from any git repo.",
+  "description": "Inifore: drift detection, evidence-backed investigation, and proven remediation for API dependencies.",
   "type": "module",
   "bin": {
     "inifore": "./src/cli.ts"
@@ -22,7 +22,10 @@
     "test:discovery": "node --test --experimental-strip-types test/discovery-fixtures.test.ts",
     "demo": "node --experimental-strip-types src/demo.ts",
     "fix:llm": "node --experimental-strip-types src/cli-llm.ts",
-    "web": "node src/web/server.ts",
+    "backend": "node --env-file-if-exists=.env src/backend/main.ts",
+    "frontend": "node --env-file-if-exists=.env src/frontend/main.ts",
+    "cli": "node --env-file-if-exists=.env src/cli-api.ts",
+    "dev": "node -e \"const {spawn}=require('child_process');const b=spawn('npm',['run','backend'],{stdio:'inherit'});const f=spawn('npm',['run','frontend'],{stdio:'inherit'});const stop=()=>{b.kill('SIGTERM');f.kill('SIGTERM');process.exit(0)};process.on('SIGINT',stop);process.on('SIGTERM',stop);\"",
     "run": "node src/run.ts",
     "agentic": "node src/agentic.ts",
     "investigate": "node src/investigate.ts",

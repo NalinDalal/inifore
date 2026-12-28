@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseRepoConfig } from '../src/web/repoSources.ts';
+import { parseRepoConfig } from '../src/backend/repoSources.ts';
 
 test('reads sources a repository declares for itself', () => {
   const sources = parseRepoConfig(JSON.stringify({

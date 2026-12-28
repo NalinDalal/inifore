@@ -1,160 +1,169 @@
-# DriftLock (inifore)
+# Inifore
 
-DriftLock detects provider API changes, determines how they affect your codebase, and proposes verified fixes before they become production problems.
+Inifore detects provider API contract changes, finds affected code in a customer repo, applies a fix with an agent, verifies the fix independently, and packages a draft PR only when the fix is proven.
 
-It is a harness: deterministic systems collect evidence and enforce safety; agents interpret and act.
+> **Architecture: frozen.** Inifore runs as an independent persistent backend daemon with a versioned JSON API + SSE, a static replaceable web client, and an API-only CLI. The legacy SSR application has been removed. Work now focuses on product functionality and reliability within this architecture; see [docs/architecture.md](docs/architecture.md) for the contract, boundaries, and change policy.
 
-## What it does (PS MVP loop)
+## 1. What it is
 
-> Dependabot for APIs: when a provider ships a breaking change (or a safe new-feature adoption), DriftLock scans the customer codebase, localizes affected usage, applies a fix, proves it, and opens a PR with evidence.
+- **Problem:** provider API/webhook changes break customer code; changelogs are easy to miss.
+- **Goal:** “Dependabot for APIs” / self-maintaining API integrations (YC RFS: *Self-Maintaining APIs*): when a provider ships a breaking change (or safe new feature), scan the codebase, identify affected usage, apply the fix, and open a PR.
+- **Safety model:** Inifore never trusts the agent’s claim. Deterministic evidence is collected by the engine; the agent edits; proof gates decide.
 
-1. Scans a repo for third-party API usage (HTTP/SDK/webhooks/GraphQL/RPC/webhooks/streaming/config).
-2. Captures call-site contracts (what code reads) and discovers provider sources.
-3. Watches provider specs/changelogs/docs/releases and records before/after evidence.
-4. Investigates impact with an external agent (evidence-cited; can mark breaking or safe adoption as `affected`).
-5. Runs remediation only for `affected` decisions (external agent command; inifore makes no LLM calls).
-6. Proves fixes with deterministic gates (red/green/conformance + test integrity) before opening a reviewable PR.
+## 2. How it works
 
-Human review is required. DriftLock never auto-merges or deploys.
+1. **Scan / discover** — find third-party API/SDK/webhook usage and provider sources (`src/scan.ts`, `src/detectors/*`, `src/discovery/*`).
+2. **Capture contracts** — record what code reads at call sites (`src/contract/capture.ts`).
+3. **Detect change** — watch spec/changelog sources, store before/after evidence, diff (`src/observer/*`).
+4. **Map impact** — bind changed contract fields to affected source locations (`src/contract/match.ts`).
+5. **Remediate** — agent investigates and patches source/tests via shell agent or real-model tool loop (`src/agent/*`, `src/backend/pipeline/remediate.ts`).
+6. **Prove independently** — red/green/conformance + test-integrity gates (`src/agent/gateRun.ts`, `src/agent/loop.ts`). Unproven fixes are blocked.
+7. **Deliver** — local PR package / draft PR creation path (`src/pr.ts`, `src/backend/pipeline/pullRequest.ts`). Human review required; never auto-merge/deploy.
 
-**Real demo PR (end-to-end):** https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/3  
-(real spec drift `username` → `userName`, affected code localized, agent fix applied, deterministic gates passed, PR opened with before/after + affects + fix + proof).
+## 3. Current implementation status
 
-## Install in a repository
+| Capability | Status | Notes |
+|---|---|---|
+| API usage scan + contract capture | Implemented | Static/heuristic; misses dynamic/indirect dataflow (see `LIMITATIONS.md`). |
+| Provider source discovery / watch config | Implemented (partial coverage) | Built-in rules for Stripe/GitHub/Slack; others need `.driftlockrc.json`. |
+| Spec/changelog diff + baseline evidence | Implemented | Structured spec diff proven; prose changelog cannot bind to code fields without structured encoding. |
+| Impact mapping to source | Implemented | Deterministic field/provider matching; known false-negative boundaries documented by tests. |
+| Agent investigation/remediation engine | Implemented | Shell-agent and native LLM tool-loop paths exist. |
+| Real model web/CLI wiring | Implemented | Uses `OPENAI_API_KEY` + `OPENAI_BASE_URL` + `OPENAI_MODEL` (OpenAI-compatible; Cloudflare supported). No fake-model fallback. |
+| Independent proof gates (red/green/conformance/integrity) | Implemented | Blocks unproven/bad fixes. Gates are scoped, not live-production proof. |
+| PR packaging / refusal on unproven | Implemented | Local PR preview + refusal tested. |
+| GitHub App connect/clone/draft PR | **Proven live (2026-12-28)** | Connected `NalinDalal/driftlock-acceptance-fixture`, cloned via installation token, remediated with real agent, opened draft PR #5. Interactive browser OAuth remains covered by auth tests. |
+| Real-agent Phase 5 webhook remediation (product API) | **Proven (2026-12-28)** | Backend API run with `opencode run` produced source + regression test changes; all gates passed. Automated in `test/api-webhook-e2e.test.ts`. |
+| External developer end-to-end workflow | Not proven | No independent outside-developer run. |
+| Automatic provider monitoring | Out of MVP scope (manual scan acceptable) | Polling/autopilot flags exist but not validated as product workflow. |
+
+## 4. MVP acceptance status
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| API change detection (Stripe webhook, controlled) | PASS | Phase 5 fixture: 1 breaking schema event detected. |
+| Source impact identification | PASS | Impact bound to `src/webhook.mjs:16` (`requirements.errors`). |
+| Real-model remediation (Phase 5 webhook) | **FAIL (latest run)** | Real model invoked; 0 tool calls; no source/test patch. |
+| Source code modification | PASS (controlled fake-model + real-agent product run) | Real-agent run through backend API modified `src/webhook.mjs`. |
+| Regression test creation | PASS (controlled fake-model + real-agent product run) | Real-agent run added regression test to `test/webhook.test.mjs`. |
+| Independent proof | PASS (engine) | Correct fix proven and bad fix blocked in controlled tests. |
+| Bad-fix rejection / no PR on unproven | PASS | Red gate fails, `proven=false`, PR refused. |
+| GitHub draft PR (live) | PASS | Draft PR [#5](https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5) created from `inifore/stripe-…` into `stripe-webhook-proof`; `main` untouched. |
+| GitHub-connected Stripe flow | PASS | Live connect → clone → detect → impact `src/webhook.mjs:16` → investigate `affected` → remediate `proven` → draft PR with source + test diff. |
+| External developer validation | NOT TESTED | — |
+
+## 5. Product verification (2026-12-28, backend API + frontend)
+
+Run against a fresh data directory through the independent backend API and worker, with the static frontend served separately and the configured real agent (`opencode run`, OpenCode default model):
+
+- Connected the Stripe `account.updated` webhook fixture checkout; set `node --test test/webhook.test.mjs`.
+- Baseline sync (before spec) → 0 changes; swapped spec to `after.json` → sync detected 1 breaking change (`requirements.errors` now includes `eventually_due` requirements).
+- Impact matched to `src/webhook.mjs` (`requirements.errors`).
+- Investigation (`opencode run`) → `affected`, confidence `high`, summary explained the misclassification of eventually-due errors as blocked.
+- Remediation (`opencode run`) → patched `src/webhook.mjs` and added a regression test in `test/webhook.test.mjs`; gates **red PASS / green PASS / conformance PASS**; `proven=true`.
+- `create-pr` on the local checkout refused with 409 (expected; local checkouts cannot open PRs); the reviewable patch is returned as the remediation diff.
+- Frontend remained healthy throughout. Cookies/CSRF via the configured frontend origin worked.
+
+Automated product regression: `test/api-webhook-e2e.test.ts` (scripted agent) verifies the same API flow deterministically in `npm test`.
+
+Recorded run: [artifacts/validation/stripe-webhook-proof/](artifacts/validation/stripe-webhook-proof/README.md) contains the sanitized proof (5 hypotheses, change detail, investigation decision, remediation patch, validation gates, and logs). Reproduce with `node scripts/verify-stripe-webhook.mjs`.
+
+### GitHub-connected proof (2026-12-28)
+
+The same flow ran against a real GitHub repository branch with live GitHub APIs:
+
+- Connected `NalinDalal/driftlock-acceptance-fixture` at branch `stripe-webhook-proof` through `POST /api/v1/repos` using the owner's live GitHub App installation.
+- DriftLock cloned the branch, detected the Stripe `account.updated` change, matched `src/webhook.mjs:16`, investigated `affected`/`high`, remediated to `proven` (red/green/conformance PASS), and created a **draft PR** [#5](https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5) from `inifore/stripe-s6lusvxksrdj-3nt6` into `stripe-webhook-proof` with `src/webhook.mjs` and `test/webhook.test.mjs` changes. `main` stayed untouched.
+- Recorded run: [artifacts/validation/github-webhook-proof/](artifacts/validation/github-webhook-proof/README.md) (PR metadata, proof JSON, patch, investigation, read-back from GitHub).
+- Two product bugs found and fixed during the proof: `/api/v1/repos/available` was shadowed by `/api/v1/repos/:id`; explicit `defaultBranch` on repo connect was ignored. Both covered by tests.
+
+Still not verified here: a real customer repository / production provider change, and an independent external developer session.
+
+## 5a. Earlier Phase 5 real-model result (2026-12-27, local run)
+
+Run: `src/cli-llm.ts` against disposable copy of `examples/stripe-webhook-demo/repo` with real env-configured OpenAI-compatible model (Cloudflare endpoint), `after.json` vs baseline from `before.json`.
+
+- API change detection: **PASS** (1 breaking event, `POST /webhooks/account.updated 200.data.object.requirements.errors`).
+- Impact detection: **PASS** (1 impact, `src/webhook.mjs:16 reads .requirements.errors`).
+- Real model invocation: **executed**.
+- Tool calls: **0** (`tool agent: 0 call(s) in 0 step(s) (no_more_calls)`, both rounds).
+- Source-code remediation: **NOT PROVEN** (no source/test changes; changed files were packet/feedback only).
+- Independent gates: **red FAIL** (“base HEAD: tests passed — the fix does not change test outcomes”), **green PASS**, **conformance PASS**.
+- Result: **`proven=false`, `needsHumanReview=true`, `stopReason=gates_failed`**.
+- PR: **not created** (correctly blocked).
+
+Controlled (non-live-model) Phase 5 proof still passes: `node --test --experimental-strip-types test/phase5-webhook.test.ts` (4/4). This proves the engine; it does not prove the selected real model.
+
+## 6. Next milestone
+
+Technical MVP proof is complete (local + GitHub-connected, real agent, proven gates, draft PR). Next is customer validation:
+
+1. Put the recorded proof (local + GitHub draft PR #5) in front of 5–10 developers who have experienced API integration breakages.
+2. Run a real design-partner repository / provider change end to end with the real agent and collect feedback on trust, usability, and fix quality.
+3. Validate the interactive browser OAuth flow and onboarding with an external developer session.
+4. Address only concrete product/reliability issues found in those sessions; architecture stays frozen.
+
+## 7. How to run locally (verified)
+
+**Prereqs:** Node 24+ and git.
 
 ```bash
-node src/cli.ts init <repo> --baseline   # or: npm run init -- <repo> --baseline
+npm test                                                                 # full test suite (no live API)
+npm run demo -- --scenario success --out artifacts/demo                  # MVP demo harness
+npm run demo -- --scenario failure --out artifacts/demo
 ```
 
-`init` scans the repo, captures call-site contracts, discovers a provider source for every recognized/detected provider (with `.driftlockrc.json` overrides), and writes everything later CLIs and the web app need:
-
-- `.driftlock/inventory.json` + `inventory.md` — third-party API usage, with recognized providers grouped and unrecognized hosts/SDK packages listed as `(unrecognized)`
-- `.driftlock/contracts.json` — call-site contracts
-- `.driftlock/discovery.json` — resolved sources, resolutions/confidence, and unresolved providers with actionable reasons
-- `.driftlock/watch.json` — watch list consumed by `observe`
-- `.driftlock/baseline.json` — optional, written when `--baseline` is passed
-
-Declare sources for providers without a built-in spec/registry guess in `.driftlockrc.json`:
-
-```json
-{
-  "sources": [
-    { "provider": "Acme", "kind": "spec", "url": "https://api.acme.com/openapi.json" }
-  ]
-}
-```
-
-## Quick demo (zero-upfront-cost, reproducible)
-
-One-command MVP harness (real scan → controlled provider-change fixture → impact analysis → remediation + independent verification → PR artifact):
-
+**Independent backend + web client:**
 ```bash
+cp .env.example .env   # fill values locally (scripts load .env with --env-file-if-exists)
+npm run backend        # API daemon on http://127.0.0.1:4321
+npm run frontend       # static web client on http://127.0.0.1:4322
+npm run cli -- dashboard   # API-only CLI client (INIFORE_API_URL / INIFORE_API_KEY)
+```
+The backend owns the database, GitHub/OAuth, AI credentials, worker, scheduler
+and SSE events. The web client and CLI are replaceable API clients; stopping or
+restarting either never stops the backend. See [docs/architecture.md](docs/architecture.md).
+
+**Real-model Phase 5 webhook run (disposable copy; requires exported OPENAI_* env vars):**
+```bash
+# prepare disposable repo + baseline/contracts, then:
+node --experimental-strip-types src/cli-llm.ts /tmp/dl-phase5-live \
+  --watch=http://127.0.0.1:<port>/spec.json --watch-only \
+  --baseline /tmp/dl-phase5-live/.driftlock/baseline.json \
+  --base HEAD --test "node --test test/webhook.test.mjs" \
+  --allow-dirty --max-rounds 2 --model "$OPENAI_MODEL"
+```
+Use the exact safe procedure in [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md) (serves local spec, swaps before/after, captures redacted log). Do not print secrets.
+
+**Useful lower-level commands:**
+```bash
+node --experimental-strip-types src/cli.ts init <repo> --baseline
 node --experimental-strip-types src/cli.ts demo --scenario success --out artifacts/demo
-node --experimental-strip-types src/cli.ts demo --scenario failure --out artifacts/demo
-```
-
-Writes `artifacts/demo/<run-id>/` (`inventory.json/md`, `provider-change.json`, `impact.json`, `proposed.patch`, `verification.json`, `pr-preview.md`, `run-summary.json`, `index.html`). The provider change is a controlled local fixture (not live monitoring). No external PR is created/pushed.
-
-LLM-backed remediation (model-directed structured tool calls, opt-in; requires `OPENAI_API_KEY`):
-
-```bash
-OPENAI_API_KEY=... npm run fix:llm -- <repo> --watch=<spec> --baseline <file> --base <rev> --test "<cmd>" --allow-dirty
-# shell-agent path (unchanged):
-node --experimental-strip-types src/fix.ts <repo> --watch=<spec> --baseline <file> --agent "opencode run ..." --base <rev> --test "<cmd>" --allow-dirty
-```
-
-Lower-level scripted Stripe drift demo (also real/proof-gated):
-
-```bash
 node --experimental-strip-types scripts/demo-e2e.mjs
 ```
 
-See [DEMO.md](DEMO.md).
+## 8. Known limitations (verified)
 
-## Web app
+- Static/heuristic discovery and line-based contract capture miss dynamic/indirect dataflow and aliases (false negatives possible).
+- Prose changelog → affected code binding is incomplete; structured spec/encoding required for deterministic impact.
+- Proof gates are scoped (red/green/conformance + test integrity). They do **not** prove live API behavior, type safety, or production safety.
+- The earlier OpenAI-compatible model attempt made 0 tool calls; the product API flow is now proven with the configured OpenCode agent (see section 5), but model reliability across providers is not generally validated.
+- GitHub-connected detect → remediate → draft PR is verified live on the owner-approved `driftlock-acceptance-fixture` branch (PR #5); arbitrary customer repos and live Stripe production traffic are not yet validated.
+- No automatic live provider monitoring as a validated product workflow (manual scan acceptable for MVP).
+- Human review required. Never auto-merge/deploy.
 
-Set `DRIFTLOCK_AUTO_SYNC_MS` to poll monitored repos automatically, and `DRIFTLOCK_AUTOPILOT=1` to chain investigation/remediation/PR after detected changes (proof gates still required).
+Details: [LIMITATIONS.md](LIMITATIONS.md).
 
-The same engine behind a browser workspace: sign in, connect a repository, read the change feed and investigation, review proof, and open a pull request.
+## 9. Documentation index
 
-```bash
-npm run web        # node src/web/server.ts
-```
-
-For a local evaluation, set `DRIFTLOCK_ALLOW_LOCAL_AUTH=1` and `DRIFTLOCK_ALLOW_LOCAL_REPOS=1`. Real installs and pull requests need the GitHub App variables listed in [WEB.md](WEB.md), which also documents the exact App permissions, the durable job model, and what is verified versus not yet verified against live GitHub.
-
-### Ephemeral runner mode
-
-The server owns provider polling, evidence, contracts, triage, jobs, and UI. Remediation can instead be dispatched to a disposable runner (GitHub Actions, Blacksmith, or a hosted runner pool) so customer code and agent execution never run on the control-plane server:
-
-```text
-provider change -> server detects + triages -> dispatch_runner job
-  -> runner: pinned checkout -> runFix (agent + red/green/conformance) -> branch + patch
-  -> signed callback -> server updates remediation to proven / not_proven / failed
-```
-
-Configure dispatch on the server:
-
-```bash
-DRIFTLOCK_RUNNER_URL=https://runner-pool.example.com/jobs   # direct HTTP runner endpoint
-# or dispatch via GitHub repository_dispatch (needs GitHub App credentials):
-DRIFTLOCK_RUNNER_GITHUB_REPO=owner/repo
-```
-
-Copy [examples/runner/driftlock-runner.yml](examples/runner/driftlock-runner.yml) to `.github/workflows/driftlock-runner.yml` in the repository (or a central runner repo). Each job carries a pinned commit, the pre-change baseline and contracts, a short-lived per-job token, and a callback URL:
-
-- `GET /api/runner/jobs/:id` returns the full job only for the matching per-job token.
-- `POST /api/runner/callback` verifies the HMAC-SHA256 signature over the raw body using a token derived from `DRIFTLOCK_SECRET`; the master secret never leaves the server.
-- The runner CLI executes or fetches a job:
-
-```bash
-node src/runner.ts run-job --job job.json --workdir . --result-out result.json
-node src/runner.ts run-job --job-url "$DRIFTLOCK_JOB_URL" --job-token "$DRIFTLOCK_JOB_TOKEN" --workdir .
-```
-
-The result envelope includes the proof report, changed files, patch, branch, and optional PR URL. A callback that claims success without `report.proven` is downgraded to `not_proven`, never trusted.
-
-## Core commands
-
-```bash
-node src/cli.ts <repo> --out .driftlock                 # scan inventory
-node src/cli.ts endpoints <repo> --json --out .driftlock # map/dedupe API integrations (definite/probable/unresolved)
-node src/contract.ts <repo> --out .driftlock            # capture contracts
-node src/observe.ts <repo> --watch=<spec-url> --watch-only --update --baseline .driftlock/baseline.json
-node src/observe.ts <repo> --watch=<spec-url> --watch-only --baseline .driftlock/baseline.json --out .driftlock
-node src/brief.ts <repo> --watch=<spec-url> --watch-only --baseline .driftlock/baseline.json --out .driftlock
-node src/prove.ts <repo> --watch=<spec-url> --watch-only --baseline .driftlock/baseline.json --base <rev> --test "npm test"
-node src/fix.ts <repo> --watch=<spec-url> --watch-only --baseline .driftlock/baseline.json --agent "opencode run -m <model>" --base <rev> --test "npm test"
-node src/pr.ts <repo> --base <rev>                       # packages proven remediation only
-```
-
-Discovery validation (fixture-based): `npm run test:discovery` (reports recall, precision proxy, forbidden hits, confidence accuracy, duplicate rate for Node/TS, Python, Go fixtures).
-
-Observer 2.0 (agentic control plane over deterministic evidence):
-
-```bash
-node src/ingest.ts --provider=Stripe --state .driftlock/observer/state.json --events .driftlock/observer/change-events.json
-node src/investigate.ts --events .driftlock/observer/change-events.json --repos .driftlock/observer/repos.json --agent "opencode run -m google/gemini-3-flash-preview --auto"
-node src/agentic.ts --events .driftlock/observer/change-events.json --repos .driftlock/observer/repos.json --agent "opencode run -m google/gemini-3-flash-preview --auto" --model google/gemini-3-flash-preview
-# add --remediate --test "npm test" --base HEAD to invoke existing harness for affected decisions only
-```
-
-## Safety model
-
-- No LLM calls inside DriftLock.
-- Agents do not grade their own work.
-- `affected`-only remediation gate.
-- Proof required before PR packaging.
-- No silent merge/deploy; human review required.
-
-## Status
-
-Working E2E demo (scripted and real-agent), one-command `init` install, agent-localized remediation (investigation can localize when deterministic contract matching misses), ephemeral runner protocol with signed callbacks (simulated locally), optional auto-sync/autopilot scheduling, and 148 passing tests. Real-repo, live-GitHub-PR, and live runner-workflow production validation still outstanding; see [LIMITATIONS.md](LIMITATIONS.md).
-
-## Docs
-
-- [DEMO.md](DEMO.md)
-- [WEB.md](WEB.md)
-- [ARCHITECTURE.md](ARCHITECTURE.md)
-- [COSTS.md](COSTS.md)
-- [LIMITATIONS.md](LIMITATIONS.md)
+- [DEMO-RUNBOOK.md](DEMO-RUNBOOK.md) — browser/local runbook and real-model/GitHub demo sequence.
+- [WEB.md](WEB.md) — web app, GitHub App setup, runner mode, operations.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — system design.
+- [LIMITATIONS.md](LIMITATIONS.md) — verified limits/caveats.
+- [ACCEPTANCE-SUMMARY.md](ACCEPTANCE-SUMMARY.md) — current acceptance snapshot.
+- [COSTS.md](COSTS.md) — cost notes.
+- [AGENTS.md](AGENTS.md) — repo working rules.
+- [DEMO.md](DEMO.md) — controlled synthetic Stripe demo.
+- [GITHUB-INTEGRATION-REPORT.md](GITHUB-INTEGRATION-REPORT.md) — GitHub integration inspection notes (historical).
+- [artifacts/validation/](artifacts/validation/README.md) — validation evidence (Phase 5 record, before/after, failures, metrics).
+- [examples/stripe-webhook-demo/README.md](examples/stripe-webhook-demo/README.md) — Phase 5 webhook fixture source/evidence.

@@ -1,0 +1,29 @@
+{
+  "status": {
+    "status": "succeeded",
+    "classification": "affected",
+    "confidence": "high",
+    "summary": "Stripe's account.updated webhook now populates data.object.requirements.errors with errors whose requirement value is in eventually_due. This repository's classifyAccount derives account status from whether requirements.errors is non-empty, so accounts with only eventually_due errors (not currently_due/past_due) will now be incorrectly reported as 'blocked'. The handler needs to distinguish currently_due/past_due errors from eventually_due-only errors when determining status."
+  },
+  "decision": {
+    "repo": "stripe-webhook-demo",
+    "eventId": "Stripe:spec:stripe-webhook-demo:repo_vxweavg6dkfx:21656edf21#e0cebfd29c0c..0836210252c9",
+    "provider": "Stripe",
+    "classification": "affected",
+    "confidence": "high",
+    "summary": "Stripe's account.updated webhook now populates data.object.requirements.errors with errors whose requirement value is in eventually_due. This repository's classifyAccount derives account status from whether requirements.errors is non-empty, so accounts with only eventually_due errors (not currently_due/past_due) will now be incorrectly reported as 'blocked'. The handler needs to distinguish currently_due/past_due errors from eventually_due-only errors when determining status.",
+    "citations": [
+      "Stripe:spec:stripe-webhook-demo:repo_vxweavg6dkfx:21656edf21: POST /webhooks/account.updated 200.data.object.requirements.errors breaking change (now also includes errors whose requirement value is listed in eventually_due)",
+      "http://127.0.0.1:52779/spec.json",
+      "src/webhook.mjs:16",
+      "src/webhook.mjs:17-18",
+      "src/webhook.mjs:6-9",
+      "test/webhook.test.mjs:11-14"
+    ],
+    "impactedFiles": [
+      "src/webhook.mjs",
+      "test/webhook.test.mjs"
+    ],
+    "nextAction": "remediate"
+  }
+}

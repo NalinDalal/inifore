@@ -1,0 +1,59 @@
+diff --git a/src/webhook.mjs b/src/webhook.mjs
+index f2ce2d4..ea190d9 100644
+--- a/src/webhook.mjs
++++ b/src/webhook.mjs
+@@ -4,18 +4,25 @@ const STRIPE_API = 'https://api.stripe.com/v1/accounts';
+ 
+ /**
+  * Classifies an account from an `account.updated` event payload.
+- * Historical assumption (previous Stripe API version): requirements.errors
+- * only contains currently_due / past_due errors, so any error means blocked.
++ * requirements.errors also includes errors whose requirement is listed in
++ * requirements.eventually_due, so only errors that are not eventually due
++ * (currently_due / past_due) block the account.
+  * NOTE: eventual-due errors must never be silently discarded — they are
+  * returned to the caller even when the account is not currently blocked.
+  */
+ export function classifyAccount(event) {
+   const account = event.data.object;
++  const errors = account.requirements?.errors ?? [];
++  const eventuallyDue = account.requirements?.eventually_due ?? [];
++  const eventuallyDueSet = new Set(eventuallyDue);
++  const hasBlockingError = errors.some(
++    (error) => !eventuallyDueSet.has(error.requirement),
++  );
+   return {
+     accountId: account.id,
+-    status: (account.requirements?.errors ?? []).length > 0 ? 'blocked' : 'active',
+-    errors: account.requirements?.errors ?? [],
+-    eventuallyDue: account.requirements?.eventually_due ?? [],
++    status: hasBlockingError ? 'blocked' : 'active',
++    errors,
++    eventuallyDue,
+   };
+ }
+ 
+diff --git a/test/webhook.test.mjs b/test/webhook.test.mjs
+index 8249632..c311ce1 100644
+--- a/test/webhook.test.mjs
++++ b/test/webhook.test.mjs
+@@ -12,6 +12,19 @@ test('currently due error blocks account', () => {
+   assert.equal(classifyAccount(event).status, 'blocked');
+ });
+ 
++test('eventually due error does not block account and is preserved', () => {
++  const event = { data: { object: { id: 'acct_4', requirements: { errors: [{ requirement: 'business_profile.url', code: 'invalid' }], currently_due: [], eventually_due: ['business_profile.url'] } } } };
++  const result = classifyAccount(event);
++  assert.equal(result.status, 'active');
++  assert.deepEqual(result.errors, [{ requirement: 'business_profile.url', code: 'invalid' }]);
++  assert.deepEqual(result.eventuallyDue, ['business_profile.url']);
++});
++
++test('eventually due error alongside currently due error still blocks account', () => {
++  const event = { data: { object: { id: 'acct_5', requirements: { errors: [{ requirement: 'business_profile.url', code: 'invalid' }, { requirement: 'business_profile.name', code: 'missing' }], currently_due: ['business_profile.name'], eventually_due: ['business_profile.url'] } } } };
++  assert.equal(classifyAccount(event).status, 'blocked');
++});
++
+ test('handleAccountUpdated reports account id', () => {
+   const event = { data: { object: { id: 'acct_3', requirements: { errors: [], eventually_due: [] } } } };
+   assert.equal(handleAccountUpdated(event).accountId, 'acct_3');

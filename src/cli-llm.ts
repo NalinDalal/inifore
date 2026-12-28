@@ -16,7 +16,7 @@ function flag(argv: readonly string[], name: string): string | null {
 async function main(argv: readonly string[]): Promise<number> {
   const base = flag(argv, 'base');
   const test = flag(argv, 'test') ?? 'npm test';
-  const model = flag(argv, 'model') ?? process.env['DRIFTLOCK_MODEL'] ?? 'gpt-4o-mini';
+  const model = flag(argv, 'model') ?? process.env['INIFORE_MODEL'] ?? process.env['DRIFTLOCK_MODEL'] ?? 'gpt-4o-mini';
   const adapter = new OpenAIModelAdapter();
   const res = await runFix({
     ...parseObserveArgs(argv),

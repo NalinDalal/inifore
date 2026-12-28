@@ -5,7 +5,7 @@ import type { Database } from '../db.ts';
 import type { WatchSource } from './observer/types.ts';
 import { dedupeSources, parseWatchFile } from './observer/sources.ts';
 import { sourcesFromProviders } from './observer/sources.ts';
-export { openDatabase } from './web/db.ts';
+export { openDatabase } from './backend/db.ts';
 import type { Inventory, ProviderUsage } from './types.ts';
 
 /** Reads a file, null when absent or unreadable. */
