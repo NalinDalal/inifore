@@ -30,14 +30,15 @@ GitHub App (real install + draft PR):
 
 ## 2) Start
 ```sh
-npm run backend     # API daemon on http://127.0.0.1:4321
-npm run frontend    # web client on http://127.0.0.1:4322
+npm run dev         # backend http://127.0.0.1:3000 + frontend http://127.0.0.1:5173
+# or the one-command local mode with autopilot + local auth/folders:
+npm run app
 ```
-Open: `http://127.0.0.1:4322` (backend at `http://127.0.0.1:4321`).
+Open: `http://127.0.0.1:5173` (frontend proxies `/api` to backend at `http://127.0.0.1:3000`).
 
 ## 3) Demo sequence (local, no GitHub)
-1. Open `http://127.0.0.1:4321/login` → “Continue locally”.
-2. Repos → “Connect a local repository” → absolute path to a git repo.
+1. Open `http://127.0.0.1:5173` → “Continue on this computer”.
+2. Repositories → “Use a project on this computer” → full path to a git repo.
 3. On repo page, add a watch source (provider=`Stripe`, kind=`spec`, URL to after-spec; for local demo serve spec over http).
 4. Click **Sync** (scan). First sync stores baseline; change the watched spec/baseline to represent the after-change then sync again to see drift.
 5. Open the change → review drift + affected source location.

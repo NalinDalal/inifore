@@ -52,7 +52,7 @@ test('SSE interruption: job continues after disconnect and reconnect snapshot re
   const config = loadConfig({
     DRIFTLOCK_SECRET: 'sse-test-secret',
     DRIFTLOCK_DATA_DIR: dataDir,
-    DRIFTLOCK_PUBLIC_URL: 'http://127.0.0.1:4321',
+    DRIFTLOCK_PUBLIC_URL: 'http://127.0.0.1:3000',
     DRIFTLOCK_AGENT_CMD: undefined,
     DRIFTLOCK_MANAGED_AI_API_KEY: undefined,
   });

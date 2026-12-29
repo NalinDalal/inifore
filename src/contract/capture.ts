@@ -96,7 +96,7 @@ function readBindings(file: SourceFile, sdkNames: readonly string[]): Binding[] 
         out.push({
           name: '',
           line: number,
-          fields: fields.map((path) => ({ path, type: 'unknown', line: number })),
+          fields: fields.map((path) => fieldExpectation(file, path, number)),
           hadDestructure: true,
         });
         return;
@@ -127,7 +127,7 @@ function readBindings(file: SourceFile, sdkNames: readonly string[]): Binding[] 
     if (!target) return;
     target.hadDestructure = true;
     for (const path of splitNames(fromBinding[1])) {
-      target.fields.push({ path, type: 'unknown', line: number });
+      target.fields.push(fieldExpectation(file, path, number));
     }
   });
 
@@ -156,7 +156,7 @@ function collectAccesses(file: SourceFile, binding: Binding): void {
       if (!head || NOISE.has(head) || segments.length === 0) continue;
       const path = segments.join('.');
       if (binding.fields.some((field) => field.path === path)) continue;
-      binding.fields.push({ path, type: 'unknown', line: i + 1 });
+      binding.fields.push(fieldExpectation(file, path, i + 1));
     }
   });
 }
@@ -343,6 +343,10 @@ function snippetOf(line: string | undefined): string {
   return trimmed.length > 160 ? `${trimmed.slice(0, 159)}…` : trimmed;
 }
 
+function fieldExpectation(file: SourceFile, path: string, line: number): FieldExpectation {
+  return { path, type: 'unknown', line, snippet: snippetOf(file.lines[line - 1]) };
+}
+
 /**
  * Python side of the same idea: `data = response.json()` binds, then
  * `data["user"]["email"]` and `data.get("email")` name the fields.
@@ -398,7 +402,7 @@ function collectPythonAccesses(
     while ((match = chain.exec(normalized)) !== null) {
       const path = pythonPath(match[1]);
       if (!path || binding.fields.some((field) => field.path === path)) continue;
-      binding.fields.push({ path, type: 'unknown', line: i + 1 });
+      binding.fields.push(fieldExpectation(file, path, i + 1));
     }
   });
 }

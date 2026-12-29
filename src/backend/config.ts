@@ -110,13 +110,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     costPer1kInputUsd: Number(envString(env, 'DRIFTLOCK_MANAGED_AI_COST_PER_1K_INPUT_USD') ?? '0'),
     costPer1kOutputUsd: Number(envString(env, 'DRIFTLOCK_MANAGED_AI_COST_PER_1K_OUTPUT_USD') ?? '0'),
   };
-  const port = envInt(env, 'PORT', 4321);
+  const port = envInt(env, 'PORT', 3000);
   const host = envString(env, 'HOST') ?? '127.0.0.1';
   return {
     port,
     host,
     publicUrl: (envString(env, 'DRIFTLOCK_PUBLIC_URL') ?? `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`).replace(/\/+$/, ''),
-    frontendUrl: (envString(env, 'INIFORE_FRONTEND_URL') ?? 'http://127.0.0.1:4322').replace(/\/+$/, ''),
+    frontendUrl: (envString(env, 'INIFORE_FRONTEND_URL') ?? 'http://127.0.0.1:5173').replace(/\/+$/, ''),
     dataDir: resolve(envString(env, 'DRIFTLOCK_DATA_DIR') ?? '.driftlock/web'),
     secret: configuredSecret ?? randomBytes(32).toString('hex'),
     // Development switches must never be enabled in a production deployment.

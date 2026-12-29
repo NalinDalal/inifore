@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { homedir } from 'node:os';
 import type { Database, RepoRow } from './db.ts';
 import type { WebConfig } from './config.ts';
 import { mintInstallationToken } from './github.ts';
@@ -172,6 +173,14 @@ export async function resetWorkspaceForRemediation(
 }
 
 /** Rejects traversal and absolute paths before touching the filesystem. */
+/** Expands a leading `~` so local paths copied from a file manager work. */
+export function expandHomePath(input: string, home = homedir()): string {
+  const trimmed = input.trim();
+  if (trimmed === '~') return home;
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) return join(home, trimmed.slice(2));
+  return trimmed;
+}
+
 export function safeRepoPath(root: string, relativePath: string): string | null {
   if (!relativePath || isAbsolute(relativePath)) return null;
   const rootResolved = resolve(root);

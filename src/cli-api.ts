@@ -10,7 +10,7 @@
  *   node src/cli-api.ts change <id>
  *   node src/cli-api.ts pulls
  *
- * Config: INIFORE_API_URL (default http://127.0.0.1:4321),
+ * Config: INIFORE_API_URL (default http://127.0.0.1:3000),
  *         INIFORE_API_KEY (dl_live_… bearer key, read scope is enough).
  *         Flags: --api <url>, --key <dl_live_…>
  */
@@ -23,7 +23,7 @@ function flag(argv: string[], name: string): string | null {
 async function main(argv: string[]): Promise<number> {
   const command = argv.find((a) => !a.startsWith('--') && !a.startsWith('-')) ?? 'health';
   const positional = argv.filter((a) => !a.startsWith('--'));
-  const base = (flag(argv, '--api') ?? process.env['INIFORE_API_URL'] ?? 'http://127.0.0.1:4321').replace(/\/+$/, '');
+  const base = (flag(argv, '--api') ?? process.env['INIFORE_API_URL'] ?? 'http://127.0.0.1:3000').replace(/\/+$/, '');
   const key = flag(argv, '--key') ?? process.env['INIFORE_API_KEY'] ?? '';
   const filter = flag(argv, '--filter') ?? 'all';
 

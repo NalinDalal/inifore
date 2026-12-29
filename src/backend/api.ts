@@ -15,7 +15,7 @@ import { upsertRepo } from './routes/github.ts';
 import { enqueueJob } from './jobs.ts';
 import { activeJobFor } from './queries.ts';
 import { loadInventory } from '../store.ts';
-import { git, isGitRepo, readWorkspaceFile } from './workspaces.ts';
+import { expandHomePath, git, isGitRepo, readWorkspaceFile } from './workspaces.ts';
 import { sourceRowId } from './pipeline/shared.ts';
 import { authorizeUrl, exchangeOAuthCode, fetchInstallationRepos, fetchProfile, fetchUserInstallations, installUrl } from './github.ts';
 import type { GithubInstallation, GithubRepoSummary } from './github.ts';
@@ -38,7 +38,7 @@ import { driftChangeLine, driftHeadline } from '../shared/changeText.ts';
 
 export type BackendHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 
-const DEV_FRONTEND_ORIGINS = new Set(['http://127.0.0.1:4322', 'http://localhost:4322']);
+const DEV_FRONTEND_ORIGINS = new Set(['http://127.0.0.1:5173', 'http://localhost:5173']);
 
 function repoDto(summary: RepoSummary): Record<string, unknown> {
   const repo = summary.repo;
@@ -117,10 +117,70 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
   const aiHelpers = createAiSettingsHelpers(ctx);
   const githubReady = githubAppReady(config);
 
+  const automationInfo = (): { autoSyncMs: number; autopilot: boolean; localReposEnabled: boolean } => ({
+    autoSyncMs: config.autoSyncMs,
+    autopilot: config.autopilot,
+    localReposEnabled: config.allowLocalRepos,
+  });
+
+  function activeJobForTarget(userId: string, key: 'repoId' | 'driftId', value: string): {
+    id: string; type: string; status: string; progress: number; message: string;
+  } | null {
+    const row = db.prepare(`
+      SELECT id, type, status, progress, message FROM jobs
+      WHERE user_id = ? AND status IN ('queued','running') AND json_extract(payload, '$.${key}') = ?
+      ORDER BY created_at DESC LIMIT 1
+    `).get(userId, value) as { id?: unknown; type?: unknown; status?: unknown; progress?: unknown; message?: unknown } | undefined;
+    if (!row || typeof row.id !== 'string') return null;
+    return {
+      id: row.id,
+      type: String(row.type ?? ''),
+      status: String(row.status ?? ''),
+      progress: Number(row.progress ?? 0),
+      message: String(row.message ?? ''),
+    };
+  }
+
+  function discoverySummaryFor(repoId: string): {
+    providers: string[];
+    selected: Array<{ provider: string; kind: string; label: string; resolution: string; origin: string; url: string; version: string | null }>;
+    unresolved: Array<{ provider: string; reason: string }>;
+    warnings: string[];
+  } | null {
+    const row = db.prepare("SELECT value FROM repo_kv WHERE repo_id = ? AND key = 'discovery-status'").get(repoId) as { value?: unknown } | undefined;
+    const parsed = row && typeof row.value === 'string' ? parseRecord(row.value) : null;
+    if (!parsed) return null;
+    const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+    const selected = Array.isArray(parsed['selected'])
+      ? parsed['selected'].filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)).slice(0, 20).map((item) => ({
+        provider: String(item['provider'] ?? ''),
+        kind: String(item['kind'] ?? ''),
+        label: String(item['label'] ?? ''),
+        resolution: String(item['resolution'] ?? ''),
+        origin: String(item['origin'] ?? ''),
+        url: String(item['url'] ?? ''),
+        version: typeof item['version'] === 'string' ? item['version'] : null,
+      }))
+      : [];
+    const unresolved = Array.isArray(parsed['unresolved'])
+      ? parsed['unresolved'].filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)).slice(0, 20).map((item) => ({
+        provider: String(item['provider'] ?? ''),
+        reason: String(item['reason'] ?? ''),
+      }))
+      : [];
+    return {
+      providers: strings(parsed['providers']).slice(0, 20),
+      selected,
+      unresolved,
+      warnings: strings(parsed['warnings']).slice(0, 20),
+    };
+  }
+
   router.get('/api/v1/healthz', (_req, res) => {
     sendJson(res, 200, {
       ok: true, service: 'inifore-backend', apiVersion: 1,
       githubApp: githubReady, managedAiReady: managedAiReady(config), localAuthEnabled: config.allowLocalAuth,
+      localReposEnabled: config.allowLocalRepos,
     });
   });
 
@@ -136,6 +196,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       jobs: recentJobs(db, auth.userId, 6).map(jobDto),
       agentConfigured: agentConfiguredFor(db, config, auth.userId),
       githubReady,
+      automation: automationInfo(),
     });
   });
 
@@ -188,6 +249,8 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       repo: { ...repoDto(summary), settings },
       settings,
       sources,
+      discovery: discoverySummaryFor(summary.repo.id),
+      activeJob: activeJobForTarget(auth.userId, 'repoId', summary.repo.id),
       recentChanges: listDrift(db, auth.userId, { repoId: summary.repo.id, limit: 10 }).map(driftListDto),
     });
   });
@@ -210,10 +273,12 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       // multi-line accesses. Fall back to the stored snippet when the
       // workspace file is not available.
       const line = impact.field.line > 0 ? impact.field.line : impact.contract.line;
-      let snippet = impact.contract.snippet.trim().slice(0, 200);
-      const content = await readWorkspaceFile(detail.item.repo.workspace, impact.contract.file);
-      const sourceLine = content?.split('\n')[line - 1];
-      if (typeof sourceLine === 'string' && sourceLine.trim().length > 0) snippet = sourceLine.trim().slice(0, 200);
+      let snippet = impact.field.snippet?.trim().slice(0, 200) || impact.contract.snippet.trim().slice(0, 200);
+      if (!impact.field.snippet) {
+        const content = await readWorkspaceFile(detail.item.repo.workspace, impact.contract.file);
+        const sourceLine = content?.split('\n')[line - 1];
+        if (typeof sourceLine === 'string' && sourceLine.trim().length > 0) snippet = sourceLine.trim().slice(0, 200);
+      }
       return {
         file: impact.contract.file,
         line,
@@ -241,6 +306,8 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
         };
       })(),
       deterministic: { impacts },
+      agentConfigured: agentConfiguredFor(db, config, auth.userId),
+      activeJob: activeJobForTarget(auth.userId, 'driftId', detail.item.drift.id),
       ai: {
         investigation: detail.investigation ? {
           status: detail.investigation.status,
@@ -305,9 +372,11 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
         usage: data.usage,
       },
       apiKeys: data.apiKeys,
+      automation: automationInfo(),
       agent: {
         canEdit: config.allowLocalAuth,
         hasOverride: config.allowLocalAuth ? userSettings(db, auth.userId).agent_cmd !== null : false,
+        serverConfigured: config.agentCmd !== null,
       },
     });
   });
@@ -342,7 +411,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
 
   router.post('/api/v1/auth/local', async (req, res) => {
     if (!config.allowLocalAuth) throw new HttpError(404, 'local auth is disabled');
-    assertAllowedOrigin(req, [config.publicUrl, config.frontendUrl, ...(config.production ? [] : ['http://127.0.0.1:4322', 'http://localhost:4322'])]);
+    assertAllowedOrigin(req, [config.publicUrl, config.frontendUrl, ...(config.production ? [] : ['http://127.0.0.1:5173', 'http://localhost:5173'])]);
     const user = ensureLocalUser(db);
     const session = createSession(db, user.id);
     setSessionCookie(res, session.token, ctx.secure);
@@ -707,10 +776,13 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     const body = await readApiSecured(req, auth);
     if (!config.allowLocalRepos) throw new HttpError(404, 'local repositories are disabled');
     const rawPath = (body.path ?? '').trim();
-    if (!rawPath || !isAbsolute(rawPath)) throw new HttpError(400, 'Enter an absolute path to a git repository.');
-    const workspace = resolve(rawPath);
-    if (!existsSync(workspace)) throw new HttpError(400, `Path does not exist: ${workspace}`);
-    if (!(await isGitRepo(workspace))) throw new HttpError(400, 'That path is not a git repository. Inifore needs git for its proof gates.');
+    const expanded = expandHomePath(rawPath);
+    if (!expanded || !isAbsolute(expanded)) {
+      throw new HttpError(400, 'Enter a full path to a project folder (for example /Users/you/projects/my-app or ~/projects/my-app).');
+    }
+    const workspace = resolve(expanded);
+    if (!existsSync(workspace)) throw new HttpError(400, `That folder does not exist: ${workspace}`);
+    if (!(await isGitRepo(workspace))) throw new HttpError(400, 'That folder is not a git repository yet. Run “git init” in it, then try again. Inifore needs git to verify fixes.');
     let branch = 'main';
     try { branch = (await git(workspace, ['symbolic-ref', '--short', 'HEAD'])).trim() || 'main'; } catch { /* detached HEAD is fine */ }
     const name = (body.name ?? '').trim() || basename(workspace);
@@ -758,7 +830,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     }
     if (req.method === 'OPTIONS') {
       if (origin) {
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
         res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-CSRF-Token');
         res.setHeader('Access-Control-Max-Age', '600');
       }

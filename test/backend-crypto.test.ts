@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { constantTimeEqual, decryptSecret, encryptSecret, hashToken, hmac } from '../src/backend/crypto.ts';
 import { createAppJwt, verifyWebhookSignature } from '../src/backend/github.ts';
-import { safeRepoPath } from '../src/backend/workspaces.ts';
+import { expandHomePath, safeRepoPath } from '../src/backend/workspaces.ts';
 
 test('crypto: secrets round-trip and tampering fails closed', () => {
   const secret = 'test-secret-value';
@@ -58,6 +58,15 @@ test('github: app JWT carries the app id, expiry and an RS256 signature', () => 
   assert.equal(decodedPayload.exp, 1_700_000_000 + 540);
   assert.equal(decodedPayload.iat, 1_700_000_000 - 60);
   assert.ok(signature.length > 0);
+});
+
+test('workspaces: expandHomePath accepts ~ paths without touching other paths', () => {
+  assert.equal(expandHomePath('~', '/Users/dad'), '/Users/dad');
+  assert.equal(expandHomePath('~/projects/app', '/Users/dad'), '/Users/dad/projects/app');
+  assert.equal(expandHomePath('  ~/projects/app  ', '/Users/dad'), '/Users/dad/projects/app');
+  assert.equal(expandHomePath('/tmp/app', '/Users/dad'), '/tmp/app');
+  assert.equal(expandHomePath('../relative', '/Users/dad'), '../relative');
+  assert.equal(expandHomePath('', '/Users/dad'), '');
 });
 
 test('workspaces: safeRepoPath refuses traversal, absolute paths and .git', () => {

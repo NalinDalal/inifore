@@ -40,7 +40,7 @@ async function start() {
   const keys = seed(db);
   const config = loadConfig({
     DRIFTLOCK_SECRET: 'backend-api-test-secret',
-    DRIFTLOCK_PUBLIC_URL: 'http://127.0.0.1:4321',
+    DRIFTLOCK_PUBLIC_URL: 'http://127.0.0.1:3000',
     DRIFTLOCK_AGENT_CMD: undefined,
     DRIFTLOCK_MANAGED_AI_API_KEY: undefined,
   });
@@ -53,6 +53,7 @@ async function start() {
   if (!addr || typeof addr === 'string') throw new Error('no port');
   return {
     base: `http://127.0.0.1:${addr.port}`,
+    db,
     ...keys,
     async stop() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -70,6 +71,8 @@ test('backend health is public and identifies the API version', async () => {
     assert.equal(body.ok, true);
     assert.equal(body.service, 'inifore-backend');
     assert.equal(body.apiVersion, 1);
+    assert.equal(body.localReposEnabled, false);
+    assert.equal(body.localAuthEnabled, false);
   } finally { await h.stop(); }
 });
 
@@ -99,6 +102,35 @@ test('backend dashboard requires auth and scopes data to the key owner', async (
     const other = await (await fetch(`${h.base}/api/v1/dashboard`, { headers: { authorization: `Bearer ${h.key2}` } })).json();
     assert.equal(other.repos.length, 0);
     assert.equal(other.attention.length, 0);
+    assert.deepEqual(mine.automation, { autoSyncMs: 0, autopilot: false, localReposEnabled: false });
+  } finally { await h.stop(); }
+});
+
+test('backend repo detail exposes discovery summary and active job without internal paths', async () => {
+  const h = await start();
+  try {
+    const now = new Date().toISOString();
+    h.db.prepare('INSERT INTO repo_kv (repo_id, key, value, updated_at) VALUES (?, ?, ?, ?)').run(
+      'r1', 'discovery-status', JSON.stringify({
+        at: now,
+        providers: ['Stripe'],
+        selected: [{ provider: 'Stripe', kind: 'changelog', label: 'changelog', resolution: 'floating', origin: 'registry', url: 'https://stripe.com/docs/changelog', version: null }],
+        unresolved: [{ provider: 'Acme', reason: 'no automatic source' }],
+        warnings: ['version not pinned'],
+      }), now,
+    );
+    h.db.prepare(`INSERT INTO jobs (id, user_id, type, status, progress, message, payload, attempt, max_attempts, created_at, updated_at)
+      VALUES ('job_active', 'u1', 'sync_repo', 'running', 50, 'scanning', ?, 1, 3, ?, ?)`).run(JSON.stringify({ repoId: 'r1' }), now, now);
+    const res = await fetch(`${h.base}/api/v1/repos/r1`, { headers: { authorization: `Bearer ${h.key1}` } });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.discovery.providers, ['Stripe']);
+    assert.equal(body.discovery.selected[0].provider, 'Stripe');
+    assert.equal(body.discovery.unresolved[0].provider, 'Acme');
+    assert.equal(body.discovery.warnings[0], 'version not pinned');
+    assert.equal(body.activeJob.id, 'job_active');
+    assert.equal(body.activeJob.status, 'running');
+    assert.equal(JSON.stringify(body).includes('/tmp/ws'), false);
   } finally { await h.stop(); }
 });
 
@@ -110,6 +142,8 @@ test('backend change detail separates deterministic impacts from AI investigatio
     const body = await res.json();
     assert.equal(body.deterministic.impacts[0].file, 'src/api/users.ts');
     assert.equal(body.deterministic.impacts[0].line, 12);
+    assert.equal(body.agentConfigured, false);
+    assert.equal(body.activeJob, null);
     assert.equal(body.ai.investigation, null);
     assert.equal(body.remediation, null);
     assert.equal(body.pullRequest, null);
@@ -198,10 +232,12 @@ test('backend allows CORS preflight only from the dev frontend origin', async ()
   try {
     const res = await fetch(`${h.base}/api/v1/dashboard`, {
       method: 'OPTIONS',
-      headers: { origin: 'http://127.0.0.1:4322', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization' },
+      headers: { origin: 'http://127.0.0.1:5173', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization' },
     });
     assert.equal(res.status, 204);
-    assert.equal(res.headers.get('access-control-allow-origin'), 'http://127.0.0.1:4322');
+    assert.equal(res.headers.get('access-control-allow-origin'), 'http://127.0.0.1:5173');
+    assert.match(res.headers.get('access-control-allow-methods') ?? '', /DELETE/);
+    assert.match(res.headers.get('access-control-allow-headers') ?? '', /X-CSRF-Token/i);
     const evil = await fetch(`${h.base}/api/v1/dashboard`, {
       method: 'OPTIONS',
       headers: { origin: 'http://evil.example.com', 'access-control-request-method': 'GET' },

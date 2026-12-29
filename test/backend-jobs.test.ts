@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openDatabase, getJob, nowIso } from '../src/backend/db.ts';
+import { loadConfig } from '../src/backend/config.ts';
+import { startScheduler } from '../src/backend/scheduler.ts';
 import {
   claimNextJob,
   completeJob,
@@ -32,6 +34,33 @@ test('jobs: dedupe only collapses an active identical job', () => {
     const third = enqueueJob(db, { userId, type: 'sync_repo', payload: { repoId: 'r1' }, dedupeKey: 'sync:r1' });
     assert.equal(third.existing, false);
     assert.notEqual(third.id, first.id);
+  } finally {
+    db.close();
+  }
+});
+
+test('scheduler: auto-sync queues monitored repos only and dedupes active syncs', () => {
+  const db = openDatabase(':memory:');
+  try {
+    const userId = seedUser(db);
+    const now = nowIso();
+    const insert = db.prepare(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, monitoring, created_at, removed_at)
+      VALUES (?, ?, 'local', 'o', ?, ?, '/tmp/x', ?, ?, ?)`);
+    insert.run('r1', userId, 'a', 'o/a', 1, now, null);
+    insert.run('r2', userId, 'b', 'o/b', 0, now, null);
+    insert.run('r3', userId, 'c', 'o/c', 1, now, now);
+    const config = loadConfig({ DRIFTLOCK_AUTO_SYNC_MS: '60000', DRIFTLOCK_SECRET: 'scheduler-secret' });
+    const scheduler = startScheduler(db, config);
+    try {
+      assert.equal(scheduler.tick(), 1, 'only the active monitored repo is queued');
+      assert.equal(scheduler.tick(), 0, 'an active sync job is not duplicated');
+      const jobs = db.prepare('SELECT type, payload FROM jobs').all() as Array<{ type: string; payload: string }>;
+      assert.equal(jobs.length, 1);
+      assert.equal(jobs[0]?.type, 'sync_repo');
+      assert.deepEqual(JSON.parse(jobs[0]?.payload ?? '{}'), { repoId: 'r1' });
+    } finally {
+      scheduler.stop();
+    }
   } finally {
     db.close();
   }

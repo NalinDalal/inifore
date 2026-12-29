@@ -38,7 +38,7 @@ function sampleJob(): RunnerJob {
   return buildRunnerJob({
     jobId: 'job_sample',
     secret: 'server-secret',
-    callbackUrl: 'http://127.0.0.1:4321/api/runner/callback',
+    callbackUrl: 'http://127.0.0.1:3000/api/runner/callback',
     repo: { cloneUrl: null, localPath: '/tmp/repo', owner: 'acme', name: 'app', defaultBranch: 'main' },
     task: {
       agentCmd: 'node agent.mjs',

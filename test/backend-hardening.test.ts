@@ -28,7 +28,7 @@ async function start(extraEnv: Record<string, string | undefined> = {}) {
 
   const config = loadConfig({
     DRIFTLOCK_SECRET: SERVER_SECRET,
-    DRIFTLOCK_PUBLIC_URL: 'http://127.0.0.1:4321',
+    DRIFTLOCK_PUBLIC_URL: 'http://127.0.0.1:3000',
     GITHUB_APP_ID: '1',
     GITHUB_APP_SLUG: 'hardening-app',
     GITHUB_APP_PRIVATE_KEY: 'dummy-key',
@@ -57,6 +57,13 @@ async function start(extraEnv: Record<string, string | undefined> = {}) {
     },
   };
 }
+
+test('config: defaults use backend port 3000 and frontend dev port 5173', () => {
+  const config = loadConfig({ HOST: '127.0.0.1' });
+  assert.equal(config.port, 3000);
+  assert.equal(config.publicUrl, 'http://127.0.0.1:3000');
+  assert.equal(config.frontendUrl, 'http://127.0.0.1:5173');
+});
 
 test('auth: expired session and revoked API key are rejected, scopes enforced', async () => {
   const h = await start();
@@ -130,7 +137,7 @@ test('auth: local login and scripted bootstrap are opt-in and origin-guarded', a
     assert.equal(health.localAuthEnabled, true);
     const evil = await fetch(`${on.base}/api/v1/auth/local`, { method: 'POST', headers: { origin: 'https://evil.example' } });
     assert.equal(evil.status, 403);
-    const local = await fetch(`${on.base}/api/v1/auth/local`, { method: 'POST', headers: { origin: 'http://127.0.0.1:4322' } });
+    const local = await fetch(`${on.base}/api/v1/auth/local`, { method: 'POST', headers: { origin: 'http://127.0.0.1:5173' } });
     assert.equal(local.status, 200);
     const cookie = (local.headers.getSetCookie() ?? []).find((c) => c.startsWith(`${SESSION_COOKIE}=`));
     assert.ok(cookie, 'local login sets a session cookie');
@@ -141,7 +148,7 @@ test('auth: local login and scripted bootstrap are opt-in and origin-guarded', a
     assert.equal((await fetch(`${on.base}/api/v1/auth/bootstrap?token=wrong`, { redirect: 'manual' })).status, 404);
     const boot = await fetch(`${on.base}/api/v1/auth/bootstrap?token=boot-token&next=/%23/repos`, { redirect: 'manual' });
     assert.equal(boot.status, 303);
-    assert.equal(boot.headers.get('location'), 'http://127.0.0.1:4322/#/repos');
+    assert.equal(boot.headers.get('location'), 'http://127.0.0.1:5173/#/repos');
     assert.ok((boot.headers.getSetCookie() ?? []).some((c) => c.startsWith(`${SESSION_COOKIE}=`)));
   } finally { await on.stop(); }
 
@@ -152,7 +159,7 @@ test('auth: local login and scripted bootstrap are opt-in and origin-guarded', a
 });
 
 test('auth: cookie writes from the configured frontend origin pass origin check; others are rejected', async () => {
-  const h = await start({ INIFORE_FRONTEND_URL: 'http://127.0.0.1:4322' });
+  const h = await start({ INIFORE_FRONTEND_URL: 'http://127.0.0.1:5173' });
   try {
     const me = await (await fetch(`${h.base}/api/v1/auth/me`, { headers: { cookie: h.sessionCookie } })).json();
     const evil = await fetch(`${h.base}/api/v1/repos/r1/sync`, {
@@ -164,11 +171,11 @@ test('auth: cookie writes from the configured frontend origin pass origin check;
     assert.equal(evil.headers.get('access-control-allow-origin'), null);
     const ok = await fetch(`${h.base}/api/v1/repos/r1/sync`, {
       method: 'POST',
-      headers: { cookie: h.sessionCookie, 'content-type': 'application/json', 'x-csrf-token': me.csrfToken, origin: 'http://127.0.0.1:4322' },
+      headers: { cookie: h.sessionCookie, 'content-type': 'application/json', 'x-csrf-token': me.csrfToken, origin: 'http://127.0.0.1:5173' },
       body: '{}',
     });
     assert.equal(ok.status, 202);
-    assert.equal(ok.headers.get('access-control-allow-origin'), 'http://127.0.0.1:4322');
+    assert.equal(ok.headers.get('access-control-allow-origin'), 'http://127.0.0.1:5173');
   } finally { await h.stop(); }
 });
 
@@ -204,6 +211,10 @@ test('settings: repository settings are sanitized and per-account agent override
     const settings = await (await fetch(`${h.base}/api/v1/settings`, { headers: auth })).json();
     assert.equal(settings.agent.canEdit, true);
     assert.equal(settings.agent.hasOverride, true);
+    assert.equal(settings.agent.serverConfigured, false);
+    assert.equal(settings.automation.localReposEnabled, false);
+    assert.equal(settings.automation.autopilot, false);
+    assert.equal(typeof settings.automation.autoSyncMs, 'number');
     assert.equal(JSON.stringify(settings).includes('local-agent --ok'), false, 'override command must not leak');
     const bad = await fetch(`${h.base}/api/v1/settings/agent`, {
       method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agentCmd: 'bad\ncommand' }),
@@ -307,7 +318,7 @@ test('oauth: full backend-owned login flow with mocked GitHub endpoints', async 
       redirect: 'manual',
     });
     assert.equal(cb.status, 303);
-    assert.match(cb.headers.get('location') ?? '', /127\.0\.0\.1:4322\/$/);
+    assert.match(cb.headers.get('location') ?? '', /127\.0\.0\.1:5173\/$/);
     const sessionCookie = (cb.headers.getSetCookie() ?? []).find((c) => c.startsWith(`${SESSION_COOKIE}=`));
     assert.ok(sessionCookie, 'callback must set the session cookie');
     assert.match(sessionCookie, /HttpOnly/i);

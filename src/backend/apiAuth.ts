@@ -38,7 +38,7 @@ export function createApiAuth(db: Database, config: WebConfig): {
   async function readApiSecured(req: IncomingMessage, auth: ApiAuth): Promise<Record<string, string>> {
     const body = await readApiBody(req);
     if (!auth.viaKey) {
-      assertAllowedOrigin(req, [config.publicUrl, config.frontendUrl, ...(config.production ? [] : ['http://127.0.0.1:4322', 'http://localhost:4322'])]);
+      assertAllowedOrigin(req, [config.publicUrl, config.frontendUrl, ...(config.production ? [] : ['http://127.0.0.1:5173', 'http://localhost:5173'])]);
       const supplied = String(req.headers['x-csrf-token'] ?? '') || (body['_csrf'] ?? '');
       if (!supplied || auth.csrfToken === null || !constantTimeEqual(supplied, auth.csrfToken)) {
         throw new HttpError(403, 'invalid CSRF token');

@@ -8,6 +8,8 @@ export interface FieldExpectation {
   path: string;
   type: string;
   line: number;
+  /** Source line at capture time so later edits cannot change the evidence. */
+  snippet?: string;
 }
 
 export interface Contract {

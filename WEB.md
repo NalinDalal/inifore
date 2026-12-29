@@ -23,7 +23,7 @@ src/backend/       independent API daemon (owns DB, worker, scheduler, SSE)
   models.ts        response DTO types (never expose secrets/internal config)
   ai/              BYOK + managed AI credentials, adapters
 frontend/index.html  static API client (all screens, no build step, no SSR)
-src/frontend/main.ts static dev server for the frontend (:4322)
+src/frontend/main.ts static dev server + /api proxy for the frontend (:5173)
 src/cli-api.ts       API-only CLI client
 ```
 
@@ -33,17 +33,25 @@ The runner contract lives in `src/runner.ts` and `src/runner/`: protocol types a
 
 Requires Node 24+ (developed on Node 26) and git. There are no runtime dependencies and no build step.
 
+**Personal / local mode (one command):**
 ```bash
-cp .env.example .env            # optional; npm scripts load it with --env-file-if-exists
-INIFORE_ALLOW_LOCAL_AUTH=1 \
-INIFORE_ALLOW_LOCAL_REPOS=1 \
-INIFORE_DATA_DIR=.driftlock/web \
-INIFORE_AGENT_CMD="opencode run" \
-npm run backend
-npm run frontend                # http://127.0.0.1:4322
+npm run app
 ```
+Starts backend + frontend, opens the browser, and enables local sign-in, local folders, 15-minute auto-sync,
+and autopilot by default. Any environment variable or `.env` value already set wins.
 
-Open <http://127.0.0.1:4322>. With `INIFORE_ALLOW_LOCAL_AUTH=1` the client offers **Continue as local operator** via the backend API. `INIFORE_ALLOW_LOCAL_AUTH` and `INIFORE_ALLOW_LOCAL_REPOS` are development switches and are off in production; in production sign-in is GitHub OAuth and repositories come from the App installation.
+**Manual / separate processes:**
+```bash
+npm run dev                     # backend :3000 + frontend dev server :5173
+# or individually:
+npm run dev:backend             # http://127.0.0.1:3000
+npm run dev:frontend            # http://127.0.0.1:5173 (proxies /api to backend)
+```
+The frontend dev server proxies `/api` (including `/api/v1/events` SSE) to the backend on port `3000`;
+use `?api=http://host:port` to override the backend URL. For local sign-in/local folders set
+`INIFORE_ALLOW_LOCAL_AUTH=1` and `INIFORE_ALLOW_LOCAL_REPOS=1` (or use `npm run app`).
+
+Open <http://127.0.0.1:5173>. With `INIFORE_ALLOW_LOCAL_AUTH=1` the client offers **Continue on this computer** via the backend API, and the Repositories page offers **Use a project on this computer** when `INIFORE_ALLOW_LOCAL_REPOS=1`. Both switches are development settings forced off in production; in production sign-in is GitHub OAuth and repositories come from the App installation.
 
 ### Local sandbox against a Stripe-shaped spec
 

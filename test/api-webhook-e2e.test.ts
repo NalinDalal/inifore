@@ -37,7 +37,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function startHarness(): Promise<Harness> {
+async function startHarness(extraEnv: Record<string, string | undefined> = {}): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), 'inifore-api-webhook-'));
   const dataDir = join(root, 'data');
   const repo = join(root, 'repo');
@@ -68,6 +68,7 @@ async function startHarness(): Promise<Harness> {
     DRIFTLOCK_ALLOW_LOCAL_REPOS: '1',
     DRIFTLOCK_AGENT_CMD: `node ${AGENT}`,
     DRIFTLOCK_TEST_CMD: 'node --test test/webhook.test.mjs',
+    ...extraEnv,
   });
   const db = openDatabase(':memory:');
   const worker = startWorker(db, {
@@ -212,4 +213,47 @@ test('product API: Stripe webhook change detected, explained, fixed in source, a
     const res = await fetch(`${h.base}/api/v1/changes/${drift.id}/artifacts/${artifact}`, { headers: { cookie } });
     assert.equal(res.status, 200, artifact);
   }
+});
+
+test('autopilot: a sync alone runs investigate, fix, proof without manual API actions', { timeout: 120_000 }, async (t) => {
+  const h = await startHarness({ DRIFTLOCK_AUTOPILOT: '1' });
+  t.after(async () => { await h.stop(); });
+
+  const user = ensureLocalUser(h.db);
+  const session = createSession(h.db, user.id);
+  const cookie = `${SESSION_COOKIE}=${session.token}`;
+  const csrf = csrfFor(h.config.secret, session.session.id);
+  const post = (path: string, body: Record<string, unknown> = {}) =>
+    fetch(`${h.base}${path}`, {
+      method: 'POST',
+      headers: { cookie, origin: h.base, 'content-type': 'application/json', 'x-csrf-token': csrf },
+      body: JSON.stringify(body),
+    });
+
+  assert.equal((await post('/api/v1/repos/local', { path: h.repo, name: 'autopilot-repo' })).status, 201);
+  const repoId = String((h.db.prepare("SELECT id FROM repos WHERE full_name = 'autopilot-repo'").get() as { id: string }).id);
+  assert.equal((await post(`/api/v1/repos/${repoId}/settings`, { test_cmd: 'node --test test/webhook.test.mjs', max_rounds: '2' })).status, 200);
+  assert.equal((await post(`/api/v1/repos/${repoId}/sources`, { url: h.specUrl, provider: 'Stripe', kind: 'spec', label: 'local' })).status, 201);
+
+  await post(`/api/v1/repos/${repoId}/sync`);
+  await drain(h.worker);
+  assert.equal(h.db.prepare('SELECT COUNT(*) AS n FROM drift_events').get()?.n, 0);
+
+  // Trigger only a sync; autopilot must drive investigation and remediation itself.
+  await h.pullSpec('after');
+  assert.equal((await post(`/api/v1/repos/${repoId}/sync`)).status, 202);
+  let ticks = 0;
+  while (await h.worker.tick()) {
+    ticks += 1;
+    if (ticks > 12) throw new Error('autopilot job chain did not settle');
+  }
+  assert.ok(ticks >= 3, 'sync -> investigate -> remediate should each run as background jobs');
+
+  const drift = h.db.prepare('SELECT id FROM drift_events').get() as { id: string };
+  const investigation = h.db.prepare('SELECT status, classification FROM investigations WHERE drift_id = ?').get(drift.id) as { status: string; classification: string };
+  assert.equal(investigation.status, 'succeeded');
+  assert.equal(investigation.classification, 'affected');
+  const remediation = h.db.prepare('SELECT status, report FROM remediations WHERE drift_id = ?').get(drift.id) as { status: string; report: string };
+  assert.equal(remediation.status, 'proven');
+  assert.equal(JSON.parse(remediation.report).proven, true);
 });

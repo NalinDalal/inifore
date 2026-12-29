@@ -114,7 +114,12 @@ export function parseImpacts(text: string): Impact[] {
       provider: typeof contract.provider === 'string' ? contract.provider : null,
       target: typeof contract.target === 'string' ? contract.target : null,
       snippet: typeof contract.snippet === 'string' ? contract.snippet : '',
-      fields: [{ path: field.path, type: typeof field.type === 'string' ? field.type : 'unknown', line: field.line }],
+      fields: [{
+        path: field.path,
+        type: typeof field.type === 'string' ? field.type : 'unknown',
+        line: field.line,
+        ...(typeof field.snippet === 'string' ? { snippet: field.snippet } : {}),
+      }],
     };
     out.push({ event, contract: parsedContract, field: parsedContract.fields[0], confidence });
   }

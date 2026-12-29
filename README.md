@@ -107,22 +107,42 @@ Technical MVP proof is complete (local + GitHub-connected, real agent, proven ga
 
 **Prereqs:** Node 24+ and git.
 
+**Easiest way to use Inifore (one command, personal/local mode):**
+```bash
+npm run app
+```
+This starts the backend on port `3000` and the frontend on port `5173` together, opens the browser,
+and turns on local mode with: local sign-in (no account/API key), local project folders, auto-sync
+every 15 minutes, and autopilot (investigate → fix → prove; draft PR for GitHub projects). Existing
+environment variables or `.env` values override these defaults. Use `INIFORE_NO_OPEN=1 npm run app`
+to skip opening a browser.
+
+1. Click **Continue on this computer**.
+2. Open **Repositories** and paste a project folder path (or connect GitHub).
+3. Inifore scans it automatically. When a provider change affects the code, Inifore investigates, fixes,
+   and proves it automatically; review the patch or draft PR in the UI.
+
+For non-Node projects, set the project test command in the repository's **Project settings**
+(for example `pytest` or `go test ./...`) so proof gates use the right test suite.
+
+**Separate processes (development):**
+```bash
+npm run dev            # backend on :3000 + frontend dev server on :5173 (proxies /api)
+npm run dev:backend    # API daemon only on http://127.0.0.1:3000
+npm run dev:frontend   # frontend only on http://127.0.0.1:5173 (proxies /api to backend)
+npm run cli -- dashboard   # API-only CLI client (default http://127.0.0.1:3000)
+```
+Environment files are optional; scripts load `.env` when present with `--env-file-if-exists`. Use `?api=http://host:port` on the frontend URL to point at a different backend.
+The backend owns the database, GitHub/OAuth, AI credentials, worker, scheduler
+and SSE events. The web client and CLI are replaceable API clients; stopping or
+restarting either never stops the backend. See [docs/architecture.md](docs/architecture.md).
+
+**Tests and demos:**
 ```bash
 npm test                                                                 # full test suite (no live API)
 npm run demo -- --scenario success --out artifacts/demo                  # MVP demo harness
 npm run demo -- --scenario failure --out artifacts/demo
 ```
-
-**Independent backend + web client:**
-```bash
-cp .env.example .env   # fill values locally (scripts load .env with --env-file-if-exists)
-npm run backend        # API daemon on http://127.0.0.1:4321
-npm run frontend       # static web client on http://127.0.0.1:4322
-npm run cli -- dashboard   # API-only CLI client (INIFORE_API_URL / INIFORE_API_KEY)
-```
-The backend owns the database, GitHub/OAuth, AI credentials, worker, scheduler
-and SSE events. The web client and CLI are replaceable API clients; stopping or
-restarting either never stops the backend. See [docs/architecture.md](docs/architecture.md).
 
 **Real-model Phase 5 webhook run (disposable copy; requires exported OPENAI_* env vars):**
 ```bash
@@ -149,7 +169,7 @@ node --experimental-strip-types scripts/demo-e2e.mjs
 - Proof gates are scoped (red/green/conformance + test integrity). They do **not** prove live API behavior, type safety, or production safety.
 - The earlier OpenAI-compatible model attempt made 0 tool calls; the product API flow is now proven with the configured OpenCode agent (see section 5), but model reliability across providers is not generally validated.
 - GitHub-connected detect → remediate → draft PR is verified live on the owner-approved `driftlock-acceptance-fixture` branch (PR #5); arbitrary customer repos and live Stripe production traffic are not yet validated.
-- No automatic live provider monitoring as a validated product workflow (manual scan acceptable for MVP).
+- Automatic monitoring exists (scheduler + autopilot, on by default in `npm run app`) but long-running live provider monitoring has not yet been validated with an external customer.
 - Human review required. Never auto-merge/deploy.
 
 Details: [LIMITATIONS.md](LIMITATIONS.md).
@@ -165,5 +185,6 @@ Details: [LIMITATIONS.md](LIMITATIONS.md).
 - [AGENTS.md](AGENTS.md) — repo working rules.
 - [DEMO.md](DEMO.md) — controlled synthetic Stripe demo.
 - [GITHUB-INTEGRATION-REPORT.md](GITHUB-INTEGRATION-REPORT.md) — GitHub integration inspection notes (historical).
+- [docs/ux-audit.md](docs/ux-audit.md) — UI/UX audit: actual vs intended behavior and fixes.
 - [artifacts/validation/](artifacts/validation/README.md) — validation evidence (Phase 5 record, before/after, failures, metrics).
 - [examples/stripe-webhook-demo/README.md](examples/stripe-webhook-demo/README.md) — Phase 5 webhook fixture source/evidence.

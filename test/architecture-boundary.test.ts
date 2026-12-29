@@ -129,6 +129,11 @@ test('process independence: backend runs without frontend, frontend shutdown doe
       const page = await (await fetch(`http://127.0.0.1:${frontendPort}/`)).text();
       assert.match(page, /<title>Inifore<\/title>/);
       assert.match(page, /\/api\/v1\/dashboard/);
+      // The frontend dev server proxies /api to the independent backend.
+      const proxied = await fetch(`http://127.0.0.1:${frontendPort}/api/v1/healthz`);
+      assert.equal(proxied.status, 200);
+      const proxiedBody = await proxied.json();
+      assert.equal(proxiedBody.service, 'inifore-backend');
     } finally {
       kill(frontend);
     }

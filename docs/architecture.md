@@ -29,7 +29,7 @@ and the backend keeps working without any connected client.
 ```
                   INIFORE BACKEND
                 Independent daemon
-              (npm run backend, :4321)
+             (npm run dev:backend, :3000)
                        |
           +------------+------------+
           |            |            |
@@ -44,22 +44,27 @@ and the backend keeps working without any connected client.
           +------------+------------+
           |            |            |
        Web UI         CLI       Desktop app
-     (:4322 static  (npm run     (future API
-      API client)     cli)         client)
+     (:5173 dev      (npm run     (future API
+      server + proxy) cli)         client)
           |            |            |
           +------------+------------+
                  Same backend
 ```
 
-- **Backend** (`src/backend/main.ts`): API-only process. Owns the SQLite
-  database, GitHub App/OAuth, AI credentials (BYOK + managed), detection,
-  investigation/remediation/proof engine, job worker, scheduler, crash
-  recovery and SSE events. It serves JSON only — no HTML pages.
+- **Backend** (`src/backend/main.ts`): API-only process on `PORT` (default
+  `3000`). Owns the SQLite database, GitHub App/OAuth, AI credentials
+  (BYOK + managed), detection, investigation/remediation/proof engine, job
+  worker, scheduler, crash recovery and SSE events. It serves JSON only — no
+  HTML pages.
 - **Web UI** (`frontend/index.html` served by `src/frontend/main.ts`):
-  standalone static client. No build step, no server-side rendering, no
-  backend imports. Talks exclusively to `/api/v1/*` and `/api/ai/*`.
+  standalone static client on `INIFORE_FRONTEND_PORT` (default `5173`). No
+  build step, no server-side rendering, no backend imports. The dev server
+  proxies `/api` (including `/api/v1/events` SSE) to the backend; a `?api=`
+  query parameter points it directly at another backend. Talks exclusively to
+  `/api/v1/*` and `/api/ai/*`.
 - **CLI** (`src/cli-api.ts`): HTTP-only client for the same API, using a
-  `dl_live_` API key or interactive session.
+  `dl_live_` API key or interactive session (default `INIFORE_API_URL`
+  `http://127.0.0.1:3000`).
 
 There is no legacy SSR application. The old server-rendered layer
 (`src/web/server.ts`, `src/web/app.ts`, HTML views, form handlers, SSR
@@ -68,13 +73,16 @@ assets, `web` script) has been removed; the repository has one architecture.
 ## Commands
 
 ```bash
-npm run backend    # API daemon on PORT (default 4321) + worker/scheduler
-npm run frontend   # static API client on INIFORE_FRONTEND_PORT (default 4322)
+npm run app          # personal local mode: backend :3000 + frontend :5173, local sign-in/folders, 15m auto-sync, autopilot
+npm run dev          # dev: backend :3000 + frontend :5173 as independent processes
+npm run dev:backend  # API daemon only on PORT (default 3000) + worker/scheduler
+npm run dev:frontend # frontend dev server only on INIFORE_FRONTEND_PORT (default 5173), proxy /api -> :3000
+npm run backend      # alias for dev:backend
+npm run frontend     # alias for dev:frontend
 npm run cli -- dashboard
 npm run cli -- changes --filter breaking
 npm run cli -- change <drift-id>
-npm run dev        # convenience: backend + frontend as independent processes
-npm test           # unit + API + e2e + boundary + process-independence tests
+npm test             # unit + API + e2e + boundary + process-independence tests
 ```
 
 Startup order does not matter: start the backend first (or not at all — the
@@ -145,8 +153,8 @@ Backend (server-side only, in `.env`):
 
 Clients (client-side only):
 
-- Web UI: backend URL via `?api=` query parameter, default `http://127.0.0.1:4321`
-- CLI: `INIFORE_API_URL` and `INIFORE_API_KEY` (or `--api` / `--key`)
+- Web UI: dev server proxies `/api` to `INIFORE_PROXY_TARGET` (default `http://127.0.0.1:3000`); `?api=` overrides the backend URL directly
+- CLI: `INIFORE_API_URL` (default `http://127.0.0.1:3000`) and `INIFORE_API_KEY` (or `--api` / `--key`)
 - `INIFORE_API_KEY` is never embedded in browser code
 
 ## Boundaries enforced by tests
@@ -196,7 +204,9 @@ GET endpoints. Backend work never depends on an open SSE connection.
 
 CORS: the backend allows credentialed cross-origin calls only from the
 configured frontend origin (`INIFORE_FRONTEND_URL`, default the dev
-frontend on :4322). All other origins get no CORS grant.
+frontend on :5173). All other origins get no CORS grant. The dev frontend
+server proxies `/api` so normal development is same-origin; direct cross-origin
+requests with `?api=` use the same allowlist.
 
 ## Lifecycle & resilience
 

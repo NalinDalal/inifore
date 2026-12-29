@@ -61,13 +61,13 @@ function seedUser(db: ReturnType<typeof openDatabase>, id: string): void {
 test('INIFORE_ env names are read, with DRIFTLOCK_ kept as legacy fallback', () => {
   const current = loadConfig({
     INIFORE_SECRET: 'inifore-secret-value',
-    INIFORE_PUBLIC_URL: 'http://localhost:4321',
+    INIFORE_PUBLIC_URL: 'http://localhost:3000',
     INIFORE_AGENT_CMD: 'opencode run',
     INIFORE_MANAGED_AI_API_KEY: 'sk-inifore-managed',
     INIFORE_MANAGED_AI_DAILY_RUN_LIMIT: '7',
   });
   assert.equal(current.secret, 'inifore-secret-value');
-  assert.equal(current.publicUrl, 'http://localhost:4321');
+  assert.equal(current.publicUrl, 'http://localhost:3000');
   assert.equal(current.agentCmd, 'opencode run');
   assert.equal(current.managedAi?.dailyRunLimit, 7);
   const legacy = loadConfig({ DRIFTLOCK_SECRET: 'legacy-secret-value', DRIFTLOCK_AGENT_CMD: 'claude -p' });
