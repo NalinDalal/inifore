@@ -92,7 +92,7 @@ async function resolveCheckout(job: RunnerJob, workdir: string, env: NodeJS.Proc
 }
 
 function nonArtifact(files: readonly string[]): string[] {
-  return files.filter((file) => file !== '.driftlock' && !file.startsWith('.driftlock/'));
+  return files.filter((file) => file !== '.inifore' && !file.startsWith('.inifore/'));
 }
 
 /** Packages a proven fix onto a local branch and returns title/body/branch. */
@@ -109,7 +109,7 @@ async function packageBranch(
     await git(checkout, ['checkout', '-b', pkg.branch]);
     await git(checkout, ['add', '--', ...files]);
     await git(checkout, [
-      '-c', 'user.email=driftlock@users.noreply.github.com',
+      '-c', 'user.email=inifore@users.noreply.github.com',
       '-c', 'user.name=DriftLock',
       'commit', '-m', `${pkg.title}\n\nProven by DriftLock remediation gates (red/green/conformance) with test integrity preserved.`,
     ], env);
@@ -175,7 +175,7 @@ function failedResult(jobId: string, startedAt: string, reason: string): RunnerR
 
 /**
  * Executes one runner job: checkout the pinned revision, write the server's
- * baseline/contracts into `.driftlock`, run the remediation loop, then package
+ * baseline/contracts into `.inifore`, run the remediation loop, then package
  * a local branch + patch. No server state is touched; the result is returned.
  */
 export async function runJob(input: RunJobInput): Promise<RunnerResult> {
@@ -201,7 +201,7 @@ export async function runJob(input: RunJobInput): Promise<RunnerResult> {
     return failedResult(job.jobId, startedAt, `checkout failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  const outDir = join(checkout, '.driftlock');
+  const outDir = join(checkout, '.inifore');
   await mkdir(outDir, { recursive: true });
   const baselinePath = join(outDir, 'runner-baseline.json');
   const contractsPath = join(outDir, 'runner-contracts.json');
@@ -273,13 +273,10 @@ export async function runJob(input: RunJobInput): Promise<RunnerResult> {
     const packaged = await packageBranch(checkout, report, base, env);
     if (packaged) {
       branch = packaged.branch;
-      prUrl = await openDraftPrIfConfigured({
-        job,
-        checkout,
-        packaged,
-        env,
-        fetchImpl: input.fetchImpl,
-      });
+      // Draft PRs are created by the backend with GitHub App installation
+      // credentials. The runner must not use its own GITHUB_TOKEN to touch
+      // customer repositories.
+      prUrl = null;
     }
   }
 

@@ -15,7 +15,7 @@ const ACTIONS = {
 export const WORKFLOW_FILENAME = '.github/workflows/inifore.yml';
 
 /** Stable workflow name so customers can find it in the Actions tab. */
-export const WORKFLOW_NAME = 'DriftLock';
+export const WORKFLOW_NAME = 'Inifore';
 
 /** Event name the backend uses to trigger workflow_dispatch. */
 export const WORKFLOW_EVENT = 'inifore-run';
@@ -87,7 +87,7 @@ permissions:
 
 /**
  * Generates a deterministic GitHub Actions workflow YAML for a customer
- * repository. The workflow delegates to a versioned DriftLock runner entry
+ * repository. The workflow delegates to a versioned Inifore runner entry
  * point; no application logic is duplicated inside YAML.
  *
  * No secrets, tokens, or credentials are embedded. The workflow reads the
@@ -110,7 +110,7 @@ on:
   workflow_dispatch:
     inputs:
       jobId:
-        description: 'DriftLock job id'
+        description: 'Inifore job id'
         required: true
         type: string
       jobToken:
@@ -159,14 +159,14 @@ jobs:
           node-version: \${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install DriftLock runner
+      - name: Install Inifore runner
         run: |
           npm pack driftonline/runner@\${{ env.DRIFTLOCK_RUNNER_VERSION }}
           tar -xzf driftonline-runner-*.tgz
           mv package/* .
           rm -rf package driftonline-runner-*.tgz
 
-      - name: Run DriftLock job
+      - name: Run Inifore job
         env:
           DRIFTLOCK_JOB_ID: \${{ github.event.inputs.jobId }}
           DRIFTLOCK_JOB_TOKEN: \${{ github.event.inputs.jobToken }}
@@ -198,8 +198,8 @@ export function workflowContentHash(content: string): string {
  * Determines whether an existing workflow file is compatible with the
  * current generator. Returns:
  * - 'match' if the file is byte-identical to generated output
- * - 'outdated' if it has the DriftLock name but differs (safe to update)
- * - 'conflict' if it is not a DriftLock workflow (do not overwrite)
+ * - 'outdated' if it has the Inifore name but differs (safe to update)
+ * - 'conflict' if it is not a Inifore workflow (do not overwrite)
  * - 'missing' if there is no file
  */
 export function classifyExistingWorkflow(
@@ -213,9 +213,9 @@ export function classifyExistingWorkflow(
 }
 
 /**
- * Safe update policy: only update when the existing file is a DriftLock
+ * Safe update policy: only update when the existing file is a Inifore
  * workflow that differs from current output (outdated), or when missing.
- * Never overwrite a conflicting (non-DriftLock) workflow without explicit
+ * Never overwrite a conflicting (non-Inifore) workflow without explicit
  * customer action.
  */
 export function shouldUpdateWorkflow(
@@ -225,10 +225,10 @@ export function shouldUpdateWorkflow(
     case 'match':
       return { update: false, reason: 'workflow already matches current version' };
     case 'outdated':
-      return { update: true, reason: 'existing DriftLock workflow is out of date' };
+      return { update: true, reason: 'existing Inifore workflow is out of date' };
     case 'missing':
-      return { update: true, reason: 'no DriftLock workflow present; installing' };
+      return { update: true, reason: 'no Inifore workflow present; installing' };
     case 'conflict':
-      return { update: false, reason: 'existing workflow is not a DriftLock workflow; refusing to overwrite' };
+      return { update: false, reason: 'existing workflow is not a Inifore workflow; refusing to overwrite' };
   }
 }

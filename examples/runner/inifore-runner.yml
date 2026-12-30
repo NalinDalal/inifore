@@ -1,14 +1,14 @@
-# DriftLock ephemeral runner workflow.
+# Inifore ephemeral runner workflow.
 #
 # Copy this file into `.github/workflows/inifore-runner.yml` in the
-# repository the control-plane server dispatches jobs to. DriftLock triggers
+# repository the control-plane server dispatches jobs to. Inifore triggers
 # it with a `repository_dispatch` event (type: inifore-run). The workflow
 # checks out the pinned revision, runs the engine on a disposable runner, and
 # the runner posts a signed result back to the server.
 #
 # Works on GitHub-hosted runners and Blacksmith. For Blacksmith, replace
 # `runs-on` with your pool label (for example `blacksmith-2vcpu-ubuntu-2404`).
-name: DriftLock runner
+name: Inifore runner
 
 on:
   schedule:
@@ -54,7 +54,7 @@ jobs:
           # job asks for it. Remove if the server should open the PR instead.
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check out the DriftLock engine
+      - name: Check out the Inifore engine
         uses: actions/checkout@v4
         with:
           repository: NalinDalal/inifore
@@ -70,10 +70,10 @@ jobs:
           node-version: '24'
 
       # If the target repository needs dependencies before tests run, add an
-      # install step here (for example `npm ci`). DriftLock itself has zero
+      # install step here (for example `npm ci`). Inifore itself has zero
       # runtime dependencies and needs no install step.
 
-      - name: Run DriftLock job
+      - name: Run Inifore job
         env:
           DRIFTLOCK_JOB_URL: ${{ github.event.client_payload.jobUrl }}
           DRIFTLOCK_JOB_TOKEN: ${{ github.event.client_payload.jobToken }}
