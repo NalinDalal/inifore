@@ -14,7 +14,7 @@ const DEFAULT_SKIP = new Set([
   '.venv',
   'venv',
   '__pycache__',
-  '.driftlock',
+  '.inifore',
 ]);
 
 const SKIP_FILES = new Set([

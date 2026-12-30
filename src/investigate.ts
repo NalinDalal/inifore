@@ -92,9 +92,9 @@ function parseArgs(argv: readonly string[]): Args {
     return idx >= 0 && value && !value.startsWith('--') ? value : null;
   };
   return {
-    eventsPath: resolve(get('events') ?? join(process.cwd(), '.driftlock', 'observer', 'change-events.json')),
-    mappingsPath: resolve(get('repos') ?? join(process.cwd(), '.driftlock', 'observer', 'repos.json')),
-    outDir: resolve(get('out') ?? join(process.cwd(), '.driftlock', 'observer', 'investigations')),
+    eventsPath: resolve(get('events') ?? join(process.cwd(), '.inifore', 'observer', 'change-events.json')),
+    mappingsPath: resolve(get('repos') ?? join(process.cwd(), '.inifore', 'observer', 'repos.json')),
+    outDir: resolve(get('out') ?? join(process.cwd(), '.inifore', 'observer', 'investigations')),
     agent: get('agent'),
     eventId: get('event'),
     provider: get('provider'),
@@ -186,7 +186,7 @@ async function runAgentDecision(repo: RepoMapping, event: NormalizedChangeEvent,
 async function runRemediation(repo: RepoMapping, event: NormalizedChangeEvent, args: Args, decision: InvestigationDecision): Promise<number> {
   // Existing harness is invoked only for affected decisions.
   // It uses the target repo's own watch/baseline/contracts configuration.
-  const observeArgs = parseObserveArgs([repo.path, '--baseline', join(repo.path, '.driftlock', 'baseline.json')]);
+  const observeArgs = parseObserveArgs([repo.path, '--baseline', join(repo.path, '.inifore', 'baseline.json')]);
   console.log(`  -> invoking existing remediation harness for ${repo.name} (affected)`);
   const result = await runFix({
     ...observeArgs,

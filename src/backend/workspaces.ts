@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import type { Database, RepoRow } from './db.ts';
+import { hasActiveRemediationForRepo, installationRowById } from './db.ts';
 import type { WebConfig } from './config.ts';
 import { mintInstallationToken } from './github.ts';
 
@@ -15,7 +16,7 @@ interface TokenCacheEntry {
 const tokenCache = new Map<string, TokenCacheEntry>();
 
 export async function installationToken(db: Database, config: WebConfig, installationRowId: string): Promise<string> {
-  const row = db.prepare('SELECT * FROM installations WHERE id = ?').get(installationRowId);
+  const row = await installationRowById(db, installationRowId);
   if (!row) throw new Error('GitHub installation not found');
   const installationId = Number(row.installation_id);
   const cacheKey = String(installationId);
@@ -103,7 +104,7 @@ async function refreshRepo(config: WebConfig, repo: RepoRow, token: string, work
   await run('git', ['fetch', '--prune', 'origin', branch], { cwd: workspace, env: gitEnv(config, token) });
   await run('git', ['checkout', '-B', branch, `origin/${branch}`], { cwd: workspace, env: gitEnv(config, token) });
   await run('git', ['reset', '--hard', `origin/${branch}`], { cwd: workspace, env: gitEnv(config, token) });
-  await run('git', ['clean', '-fd', '--', '.', ':!.driftlock'], { cwd: workspace, env: gitEnv(config, token) }).catch(() => '');
+  await run('git', ['clean', '-fd', '--', '.', ':!.inifore'], { cwd: workspace, env: gitEnv(config, token) }).catch(() => '');
 }
 
 /**
@@ -123,10 +124,7 @@ export async function ensureWorkspace(db: Database, config: WebConfig, repo: Rep
   const workspace = await cloneRepo(config, repo, token);
   if (refresh) {
     try {
-      const active = db.prepare(`
-        SELECT 1 FROM jobs WHERE type = 'remediate' AND status IN ('queued','running')
-          AND user_id = ? AND json_extract(payload, '$.repoId') = ?
-      `).get(repo.user_id, repo.id);
+      const active = await hasActiveRemediationForRepo(db, repo.user_id, repo.id);
       if (active) {
         // A remediation may be editing this checkout; do not reset it underneath.
       } else {
@@ -164,7 +162,7 @@ export async function resetWorkspaceForRemediation(
       .filter((line) => {
         // ignore inifore engine artifacts; they are not user changes
         const path = line.slice(3).trim();
-        return path !== '.driftlock' && !path.startsWith('.driftlock/') && !path.startsWith('.driftlock\\');
+        return path !== '.inifore' && !path.startsWith('.inifore/') && !path.startsWith('.inifore\\');
       });
   } catch {
     throw new Error(`workspace is not a git repository: ${workspace}`);

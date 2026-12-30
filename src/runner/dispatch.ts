@@ -75,7 +75,7 @@ export async function dispatchRunnerJobEndpoint(input: {
 }
 
 export interface RepositoryDispatchBody {
-  event_type: 'driftlock-run';
+  event_type: 'inifore-run';
   client_payload: {
     jobId: string;
     jobToken: string;
@@ -92,7 +92,7 @@ export interface RepositoryDispatchBody {
  */
 export function buildRepositoryDispatch(job: RunnerJob, jobUrl: string): RepositoryDispatchBody {
   return {
-    event_type: 'driftlock-run',
+    event_type: 'inifore-run',
     client_payload: {
       jobId: job.jobId,
       jobToken: job.jobToken,

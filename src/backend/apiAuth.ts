@@ -25,12 +25,12 @@ export function createApiAuth(db: Database, config: WebConfig): {
   async function requireApi(req: IncomingMessage, scope: 'read' | 'write' = 'read'): Promise<ApiAuth> {
     const match = /^Bearer\s+(.+)$/i.exec(String(req.headers['authorization'] ?? ''));
     if (match) {
-      const key = apiKeyAuth(db, match[1].trim(), 'read');
+      const key = await apiKeyAuth(db, match[1].trim(), 'read');
       if (!key) throw new HttpError(401, 'invalid API key');
       if (scope === 'write' && !key.scopes.includes('write')) throw new HttpError(403, 'insufficient API key scope');
       return { userId: key.userId, viaKey: true, csrfToken: null };
     }
-    const auth = authFromRequest(db, req, config.secret);
+    const auth = await authFromRequest(db, req, config.secret);
     if (!auth) throw new HttpError(401, 'authentication required');
     return { userId: auth.user.id, viaKey: false, csrfToken: auth.csrf };
   }

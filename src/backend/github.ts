@@ -410,7 +410,7 @@ export function composePullRequestBody(report: RemediationReport, context: PrCon
     lines.push('- Impacted code locations were not attached to this PR context (see changed files and report).');
   }
   lines.push('', hasBreaking ? '## What this patch does' : '## What this patch does (adoption)', '');
-  const changed = report.changedFiles.filter((file) => !file.startsWith('.driftlock/'));
+  const changed = report.changedFiles.filter((file) => !file.startsWith('.inifore/'));
   if (changed.length > 0) {
     lines.push(`- Updates ${changed.length} file(s) to match the changed contract and keep behavior verified.`);
     for (const file of changed) lines.push(`- Changed: \`${file}\``);

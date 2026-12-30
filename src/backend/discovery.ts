@@ -323,7 +323,7 @@ async function walkLocalSpecs(root: string, dir: string, out: ContractCandidate[
   try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
   for (const entry of entries) {
     if (budget.left <= 0) return;
-    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.driftlock' || entry.name === 'dist' || entry.name === 'build') continue;
+    if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.inifore' || entry.name === 'dist' || entry.name === 'build') continue;
     const full = join(dir, entry.name);
     const rel = relative(root, full);
     if (entry.isDirectory()) {
@@ -548,7 +548,7 @@ export interface DiscoverInput {
   files: readonly SourceFile[];
   /** Provider names already detected by scan/findings (evidence). */
   detectedProviderNames: readonly string[];
-  /** Declared sources from .driftlockrc.json (if any). */
+  /** Declared sources from .iniforerc.json (if any). */
   declaredSources?: readonly DeclaredSource[];
 }
 
@@ -638,8 +638,8 @@ export async function discoverRepository(input: DiscoverInput): Promise<Discover
         version: null,
         resolution: d.kind === 'spec' ? 'pinned' : 'floating',
         confidence: 'high',
-        reason: `Declared by repository config (${'.driftlockrc.json'}).`,
-        evidence: [{ kind: 'config', detail: `Declared source: ${d.url}`, file: '.driftlockrc.json' }],
+        reason: `Declared by repository config (${'.iniforerc.json'}).`,
+        evidence: [{ kind: 'config', detail: `Declared source: ${d.url}`, file: '.iniforerc.json' }],
       });
     }
     // still report local specs/providers as evidence, but don't override declared
@@ -674,7 +674,7 @@ export async function discoverRepository(input: DiscoverInput): Promise<Discover
       reason: `${unattributedLocal.length} local spec file(s) found but provider could not be attributed safely.`,
       evidence: unattributedLocal.flatMap((c) => c.evidence),
     });
-    warnings.push('Local spec files found but not attributed; add .driftlockrc.json or provider metadata to disambiguate.');
+    warnings.push('Local spec files found but not attributed; add .iniforerc.json or provider metadata to disambiguate.');
   }
 
   // 3. Registry fallback for detected providers that have no selected local/declared source.
@@ -698,7 +698,7 @@ export async function discoverRepository(input: DiscoverInput): Promise<Discover
     }
     unresolved.push({
       provider: provider.name,
-      reason: `No provider mapping or contract source is known for ${provider.name}; detected from call sites but not auto-monitored. Add .driftlockrc.json or a source URL in the dashboard to track it.`,
+      reason: `No provider mapping or contract source is known for ${provider.name}; detected from call sites but not auto-monitored. Add .iniforerc.json or a source URL in the dashboard to track it.`,
       evidence: pEvidence,
     });
     warnings.push(`${provider.name} detected but no contract source is known; detection only.`);

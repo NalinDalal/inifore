@@ -20,18 +20,22 @@ export function csrfFor(secret: string, sessionHash: string): string {
   return hmac(secret, `csrf:${sessionHash}`);
 }
 
-export function createSession(db: Database, userId: string): { token: string; session: SessionRow } {
+export async function createSession(db: Database, userId: string): Promise<{ token: string; session: SessionRow }> {
   const token = randomToken(32);
   const id = hashToken(token);
   const createdAt = nowIso();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run(id, userId, createdAt, expiresAt);
+  await db.run('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)', [
+    id,
+    userId,
+    createdAt,
+    expiresAt,
+  ]);
   return { token, session: { id, user_id: userId, created_at: createdAt, expires_at: expiresAt } };
 }
 
-export function destroySession(db: Database, sessionId: string): void {
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+export async function destroySession(db: Database, sessionId: string): Promise<void> {
+  await db.run('DELETE FROM sessions WHERE id = $1', [sessionId]);
 }
 
 export function setSessionCookie(res: ServerResponse, token: string, secure: boolean): void {
@@ -75,22 +79,22 @@ export function clearOAuthStateCookie(res: ServerResponse, secure: boolean): voi
   }));
 }
 
-export function userById(db: Database, userId: string): UserRow | null {
-  const row = db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`).get(userId);
+export async function userById(db: Database, userId: string): Promise<UserRow | null> {
+  const row = await db.get(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [userId]);
   return row ? toUser(row) : null;
 }
 
-export function userByLogin(db: Database, login: string): UserRow | null {
-  const row = db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE login = ?`).get(login);
+export async function userByLogin(db: Database, login: string): Promise<UserRow | null> {
+  const row = await db.get(`SELECT ${USER_COLUMNS} FROM users WHERE login = $1`, [login]);
   return row ? toUser(row) : null;
 }
 
 /** Resolves the cookie to a live session, cleaning expired rows as it goes. */
-export function authFromRequest(db: Database, req: IncomingMessage, secret: string): AuthContext | null {
+export async function authFromRequest(db: Database, req: IncomingMessage, secret: string): Promise<AuthContext | null> {
   const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
   if (!token) return null;
   const sessionId = hashToken(token);
-  const row = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId);
+  const row = await db.get('SELECT * FROM sessions WHERE id = $1', [sessionId]);
   if (!row) return null;
   const session: SessionRow = {
     id: String(row.id),
@@ -99,16 +103,16 @@ export function authFromRequest(db: Database, req: IncomingMessage, secret: stri
     expires_at: String(row.expires_at),
   };
   if (Date.parse(session.expires_at) <= Date.now()) {
-    destroySession(db, session.id);
+    await destroySession(db, session.id);
     return null;
   }
-  const user = userById(db, session.user_id);
+  const user = await userById(db, session.user_id);
   if (!user) return null;
   return { user, session, csrf: csrfFor(secret, session.id) };
 }
 
-export function requireAuth(db: Database, req: IncomingMessage, secret: string): AuthContext {
-  const auth = authFromRequest(db, req, secret);
+export async function requireAuth(db: Database, req: IncomingMessage, secret: string): Promise<AuthContext> {
+  const auth = await authFromRequest(db, req, secret);
   if (!auth) throw new HttpError(401, 'authentication required');
   return auth;
 }
@@ -120,42 +124,51 @@ export function requireCsrf(req: IncomingMessage, supplied: string | null, auth:
   }
 }
 
-export function upsertGithubUser(
+export async function upsertGithubUser(
   db: Database,
   profile: { id: number; login: string; name: string | null; email: string | null; avatarUrl: string | null },
   encryptedToken: string,
-): UserRow {
-  const existing = db.prepare('SELECT id FROM users WHERE github_id = ? OR login = ?').get(String(profile.id), profile.login);
+): Promise<UserRow> {
+  const existing = await db.get('SELECT id FROM users WHERE github_id = $1 OR login = $2', [
+    String(profile.id),
+    profile.login,
+  ]);
   const now = nowIso();
   if (existing) {
     const id = String(existing.id);
-    db.prepare('UPDATE users SET login = ?, name = ?, email = ?, avatar_url = ?, github_id = ?, oauth_token = ? WHERE id = ?')
-      .run(profile.login, profile.name, profile.email, profile.avatarUrl, String(profile.id), encryptedToken, id);
-    const user = userById(db, id);
+    await db.run(
+      'UPDATE users SET login = $1, name = $2, email = $3, avatar_url = $4, github_id = $5, oauth_token = $6 WHERE id = $7',
+      [profile.login, profile.name, profile.email, profile.avatarUrl, String(profile.id), encryptedToken, id],
+    );
+    const user = await userById(db, id);
     if (!user) throw new Error('user vanished during upsert');
     return user;
   }
   const id = newId('usr');
-  db.prepare('INSERT INTO users (id, login, name, email, avatar_url, github_id, oauth_token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, profile.login, profile.name, profile.email, profile.avatarUrl, String(profile.id), encryptedToken, now);
-  const user = userById(db, id);
+  await db.run(
+    'INSERT INTO users (id, login, name, email, avatar_url, github_id, oauth_token, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [id, profile.login, profile.name, profile.email, profile.avatarUrl, String(profile.id), encryptedToken, now],
+  );
+  const user = await userById(db, id);
   if (!user) throw new Error('user insert failed');
   return user;
 }
 
-export function ensureLocalUser(db: Database): UserRow {
-  const existing = userByLogin(db, 'local-operator');
+export async function ensureLocalUser(db: Database): Promise<UserRow> {
+  const existing = await userByLogin(db, 'local-operator');
   if (existing) return existing;
   const id = newId('usr');
-  db.prepare('INSERT INTO users (id, login, name, email, avatar_url, github_id, oauth_token, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, 'local-operator', 'Local Operator', null, null, null, null, nowIso());
-  const user = userById(db, id);
+  await db.run(
+    'INSERT INTO users (id, login, name, email, avatar_url, github_id, oauth_token, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [id, 'local-operator', 'Local Operator', null, null, null, null, nowIso()],
+  );
+  const user = await userById(db, id);
   if (!user) throw new Error('local user insert failed');
   return user;
 }
 
-export function oauthTokenFor(db: Database, userId: string): string | null {
-  const row = db.prepare('SELECT oauth_token FROM users WHERE id = ?').get(userId);
+export async function oauthTokenFor(db: Database, userId: string): Promise<string | null> {
+  const row = await db.get('SELECT oauth_token FROM users WHERE id = $1', [userId]);
   if (!row || row.oauth_token === null) return null;
   return String(row.oauth_token);
 }

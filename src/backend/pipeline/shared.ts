@@ -164,32 +164,44 @@ export function repoMapping(repo: RepoRow): RepoMapping {
   return { name: repo.full_name, path: repo.workspace };
 }
 
-export function kvGet(db: Database, repoId: string, key: string): string | null {
-  const row = db.prepare('SELECT value FROM repo_kv WHERE repo_id = ? AND key = ?').get(repoId, key);
-  return row ? String(row.value) : null;
+export async function kvGet(db: Database, repoId: string, key: string): Promise<string | null> {
+  const row = await db.get('SELECT value FROM repo_kv WHERE repo_id = $1 AND key = $2', [repoId, key]);
+  return row ? String(row['value']) : null;
 }
 
-export function kvSet(db: Database, repoId: string, key: string, value: string): void {
-  db.prepare(`
-    INSERT INTO repo_kv (repo_id, key, value, updated_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(repo_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-  `).run(repoId, key, value, nowIso());
+export async function kvSet(db: Database, repoId: string, key: string, value: string): Promise<void> {
+  await db.run(
+    `INSERT INTO repo_kv (repo_id, key, value, updated_at) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (repo_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
+    [repoId, key, value, nowIso()],
+  );
 }
 
-export function storeEvidence(db: Database, repoId: string, snapshots: readonly EvidenceSnapshot[]): void {
-  const statement = db.prepare(`
-    INSERT INTO evidence (id, repo_id, source_id, provider, kind, hash, fetched_at, url, body)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO NOTHING
-  `);
-  for (const snapshot of snapshots) {
-    statement.run(snapshot.id, repoId, snapshot.sourceId, snapshot.provider, snapshot.sourceKind, snapshot.hash, snapshot.fetchedAt, snapshot.url, snapshot.body);
-  }
+export async function kvDelete(db: Database, repoId: string, key: string): Promise<void> {
+  await db.run('DELETE FROM repo_kv WHERE repo_id = $1 AND key = $2', [repoId, key]);
 }
 
-export function evidenceBody(db: Database, repoId: string, sourceId: string, hash: string): string | null {
-  const row = db.prepare('SELECT body FROM evidence WHERE repo_id = ? AND source_id = ? AND hash = ?').get(repoId, sourceId, hash);
-  return row ? String(row.body) : null;
+export async function storeEvidence(db: Database, repoId: string, snapshots: readonly EvidenceSnapshot[]): Promise<void> {
+  if (snapshots.length === 0) return;
+  await db.transaction(async (tx) => {
+    for (const snapshot of snapshots) {
+      await tx.run(
+        `INSERT INTO evidence (id, repo_id, source_id, provider, kind, hash, fetched_at, url, body)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (id) DO NOTHING`,
+        [snapshot.id, repoId, snapshot.sourceId, snapshot.provider, snapshot.sourceKind, snapshot.hash, snapshot.fetchedAt, snapshot.url, snapshot.body],
+      );
+    }
+  });
+}
+
+export async function evidenceBody(db: Database, repoId: string, sourceId: string, hash: string): Promise<string | null> {
+  const row = await db.get('SELECT body FROM evidence WHERE repo_id = $1 AND source_id = $2 AND hash = $3', [
+    repoId,
+    sourceId,
+    hash,
+  ]);
+  return row ? String(row['body']) : null;
 }
 
 export interface VerifiedLocation {

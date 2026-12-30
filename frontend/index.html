@@ -129,7 +129,7 @@
   .toast-ok { border-color:#bcd8cc; background:var(--accent-soft); color:#0b4235; }
   .toast-danger { border-color:#e4b9b7; background:var(--danger-soft); color:#6f1a1f; }
   .toast-info { border-color:#cfdde9; background:var(--info-soft); color:#1e4058; }
-  .hidden { display:none !important; }
+  .hidden { display: none; }
   @media (max-width:980px) {
     .app { grid-template-columns:1fr; }
     .rail { position:static; height:auto; flex-direction:row; align-items:center; gap:16px; padding:10px 16px; border-right:0; border-bottom:1px solid var(--line); overflow-x:auto; }
@@ -738,7 +738,7 @@ async function viewRepoDetail(el, repoId) {
         (discovery.unresolved.length
           ? '<div class="notice notice-warn small" style="margin:0">Could not automatically find a source for ' +
             discovery.unresolved.map((u) => '<span class="strong">' + esc(u.provider) + '</span>' + (u.reason ? ' (' + esc(u.reason) + ')' : '')).join(', ') +
-            '. Add a source URL below, or declare it in <span class="mono">.driftlockrc.json</span>.</div>'
+            '. Add a source URL below, or declare it in <span class="mono">.iniforerc.json</span>.</div>'
           : '') +
         (discovery.warnings.length
           ? '<details class="disc"><summary>Discovery notes (' + discovery.warnings.length + ')</summary><div class="disc-body small muted"><ul style="margin:0;padding-left:18px">' +

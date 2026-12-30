@@ -6,7 +6,7 @@ export interface RemediationEventInput {
   runId: string;
   seq: number;
   eventType: string;
-  actor: 'driftlock' | 'agent' | 'proof' | 'github' | 'system';
+  actor: 'inifore' | 'agent' | 'proof' | 'github' | 'system';
   status?: string | null;
   command?: string | null;
   exitCode?: number | null;
@@ -27,28 +27,32 @@ function clip(text: string, max = 1200): string {
   return t.length > max ? t.slice(0, max) + '…' : t;
 }
 
-export function appendRemediationEvent(db: Database, input: RemediationEventInput): void {
-  db.prepare(`
-    INSERT INTO remediation_events (id, remediation_id, run_id, seq, event_type, actor, status, command, exit_code, duration_ms, file_paths, metadata, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    newId('evt'),
-    input.remediationId,
-    input.runId,
-    input.seq,
-    input.eventType,
-    input.actor,
-    input.status ?? null,
-    input.command ? clip(input.command, 500) : null,
-    input.exitCode ?? null,
-    input.durationMs ?? null,
-    JSON.stringify((input.filePaths ?? []).slice(0, 50)),
-    JSON.stringify(input.metadata ? JSON.parse(clip(JSON.stringify(input.metadata), 4000)) : {}),
-    nowIso(),
+export async function appendRemediationEvent(db: Database, input: RemediationEventInput): Promise<void> {
+  await db.run(
+    `INSERT INTO remediation_events (id, remediation_id, run_id, seq, event_type, actor, status, command, exit_code, duration_ms, file_paths, metadata, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    [
+      newId('evt'),
+      input.remediationId,
+      input.runId,
+      input.seq,
+      input.eventType,
+      input.actor,
+      input.status ?? null,
+      input.command ? clip(input.command, 500) : null,
+      input.exitCode ?? null,
+      input.durationMs ?? null,
+      JSON.stringify((input.filePaths ?? []).slice(0, 50)),
+      JSON.stringify(input.metadata ? JSON.parse(clip(JSON.stringify(input.metadata), 4000)) : {}),
+      nowIso(),
+    ],
   );
 }
 
-export function listRemediationEvents(db: Database, remediationId: string): Array<Record<string, unknown>> {
-  const rows = db.prepare(`SELECT * FROM remediation_events WHERE remediation_id = ? ORDER BY seq ASC, created_at ASC`).all(remediationId) as Array<Record<string, unknown>>;
+export async function listRemediationEvents(db: Database, remediationId: string): Promise<Array<Record<string, unknown>>> {
+  const rows = await db.all(
+    'SELECT * FROM remediation_events WHERE remediation_id = $1 ORDER BY seq ASC, created_at ASC',
+    [remediationId],
+  );
   return rows.map((r) => ({ ...r }));
 }

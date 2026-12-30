@@ -36,10 +36,10 @@ export function parseObserveArgs(argv: readonly string[]): ObserveArgs {
     watch,
     baselinePath: baselineIndex >= 0 && baselineValue && !baselineValue.startsWith('--')
       ? resolve(baselineValue)
-      : join(repo, '.driftlock', 'baseline.json'),
+      : join(repo, '.inifore', 'baseline.json'),
     contractsPath: contractsIndex >= 0 && contractsValue && !contractsValue.startsWith('--')
       ? resolve(contractsValue)
-      : join(repo, '.driftlock', 'contracts.json'),
+      : join(repo, '.inifore', 'contracts.json'),
     outDir: outIndex >= 0 && outValue && !outValue.startsWith('--')
       ? resolve(outValue)
       : null,

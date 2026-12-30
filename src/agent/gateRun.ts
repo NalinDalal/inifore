@@ -227,7 +227,7 @@ export async function listChangedSourceFiles(repo: string): Promise<string[]> {
     const untracked = await git(repo, ['ls-files', '--others', '--exclude-standard']);
     return [...diff.split('\n'), ...untracked.split('\n')]
       .map((line) => line.trim())
-      .filter((line) => line.length > 0 && !line.startsWith('.driftlock/'));
+      .filter((line) => line.length > 0 && !line.startsWith('.inifore/'));
   } catch {
     return [];
   }

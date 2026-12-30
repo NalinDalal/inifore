@@ -1,6 +1,14 @@
 import type { Database, DriftRow, PullRequestRow, RemediationRow, RepoRow } from '../db.ts';
 import type { WebConfig } from '../config.ts';
-import { newId, nowIso } from '../db.ts';
+import {
+  beginPullRequestCreation,
+  getInvestigationForDrift,
+  markPullRequestCreated,
+  markPullRequestFailed,
+  markRemediationNotProven,
+  nowIso,
+  updatePullRequestStateFromGitHub,
+} from '../db.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -95,7 +103,7 @@ export async function createPullRequestForDrift(
 
   report(15, 'refreshing the repository workspace');
   const workspace = await ensureWorkspace(db, config, repo, false);
-  const changed = remediationReport.changedFiles.filter((file) => !file.startsWith('.driftlock/'));
+  const changed = remediationReport.changedFiles.filter((file) => !file.startsWith('.inifore/'));
   // If the workspace doesn't contain the proven changes (e.g. runner executed remotely),
   // apply the stored verified patch locally so we can open a PR from the control plane.
   let missing = false;
@@ -108,7 +116,7 @@ export async function createPullRequestForDrift(
     }
   }
   if (missing && remediation.diff) {
-    const patchPath = join(workspace, '.driftlock', 'proven.patch');
+    const patchPath = join(workspace, '.inifore', 'proven.patch');
     await writeFile(patchPath, remediation.diff, 'utf8');
     try {
       await git(workspace, ['apply', '--whitespace=nowarn', patchPath]);
@@ -133,7 +141,7 @@ export async function createPullRequestForDrift(
   const expectedDigest = typeof runMeta?.patchDigest === 'string' ? runMeta.patchDigest : null;
   const manifest = runMeta?.patchManifest ?? null;
   if (expectedDigest) {
-    const changed = remediationReport.changedFiles.filter((f) => !f.startsWith('.driftlock/'));
+    const changed = remediationReport.changedFiles.filter((f) => !f.startsWith('.inifore/'));
     const currentPatch = await capturePatch(workspace, changed);
     const actualDigest = createHash('sha256').update(currentPatch).digest('hex');
     let mismatch: string | null = actualDigest !== expectedDigest ? 'patch digest mismatch' : null;
@@ -153,7 +161,7 @@ export async function createPullRequestForDrift(
       }
     }
     if (mismatch) {
-      db.prepare(`UPDATE remediations SET status = 'not_proven', error = ? WHERE id = ?`).run(`Patch integrity invalidated before PR: ${mismatch}`, remediation.id);
+      await markRemediationNotProven(db, remediation.id, `Patch integrity invalidated before PR: ${mismatch}`);
       throw new Error(`refusing to open a PR: verified patch integrity check failed (${mismatch}); re-run remediation`);
     }
   }
@@ -161,7 +169,7 @@ export async function createPullRequestForDrift(
   report(35, 'requesting a repository-scoped GitHub token');
   const token = await installationToken(db, config, repo.installation_id);
   const endpoint = endpointOf(event.drift[0]?.path ?? event.summary);
-  const investigation = db.prepare('SELECT decision FROM investigations WHERE drift_id = ? ORDER BY created_at DESC LIMIT 1').get(drift.id) as { decision?: string } | undefined;
+  const investigation = await getInvestigationForDrift(db, drift.id);
   let impactLines: string[] = [];
   if (investigation?.decision) {
     try {
@@ -184,17 +192,13 @@ export async function createPullRequestForDrift(
     impacts: impactLines,
   });
   const branch = `${branchFor(remediation.id, event.provider)}-${Date.now().toString(36).slice(-4)}`;
-  const existing = db.prepare('SELECT * FROM pull_requests WHERE remediation_id = ?').get(remediation.id);
-  const pullRequestId = existing ? String(existing.id) : newId('pr');
-  if (!existing) {
-    db.prepare(`
-      INSERT INTO pull_requests (id, remediation_id, repo_id, user_id, status, branch, title, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'creating', ?, ?, ?, ?)
-    `).run(pullRequestId, remediation.id, repo.id, repo.user_id, branch, title, nowIso(), nowIso());
-  } else {
-    db.prepare("UPDATE pull_requests SET status = 'creating', branch = ?, title = ?, error = NULL, updated_at = ? WHERE id = ?")
-      .run(branch, title, nowIso(), pullRequestId);
-  }
+  const pullRequestId = await beginPullRequestCreation(db, {
+    remediationId: remediation.id,
+    repoId: repo.id,
+    userId: repo.user_id,
+    branch,
+    title,
+  });
 
   try {
     report(60, 'creating a draft pull request on GitHub');
@@ -208,13 +212,11 @@ export async function createPullRequestForDrift(
       body,
       files,
     });
-    db.prepare("UPDATE pull_requests SET status = 'created', url = ?, number = ?, state = 'open', updated_at = ? WHERE id = ?")
-      .run(created.url, created.number, nowIso(), pullRequestId);
+    await markPullRequestCreated(db, pullRequestId, { url: created.url, number: created.number, updatedAt: nowIso() });
     return { pullRequestId, url: created.url, number: created.number, branch };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    db.prepare("UPDATE pull_requests SET status = 'failed', error = ?, updated_at = ? WHERE id = ?")
-      .run(message.slice(0, 2000), nowIso(), pullRequestId);
+    await markPullRequestFailed(db, pullRequestId, message.slice(0, 2000), nowIso());
     throw error;
   }
 }
@@ -229,7 +231,6 @@ export async function refreshPullRequestState(
   if (!pullRequest.number) throw new Error('pull request number is missing');
   const token = await installationToken(db, config, repo.installation_id);
   const state = await fetchPullState(token, repo.owner, repo.name, pullRequest.number);
-  db.prepare('UPDATE pull_requests SET state = ?, url = ?, updated_at = ? WHERE id = ?')
-    .run(state.state, state.url, nowIso(), pullRequest.id);
+  await updatePullRequestStateFromGitHub(db, pullRequest.id, state.state, state.url, nowIso());
   return { state: state.state };
 }

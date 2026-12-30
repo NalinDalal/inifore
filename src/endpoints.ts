@@ -123,7 +123,7 @@ async function main(argv: readonly string[]): Promise<number> {
   if (useInventory) {
     inventory = await loadInventory(repo);
     if (!inventory) {
-      console.error(`no inventory found at ${repo}/.driftlock/inventory.json (run: inifore scan ${repo} --out .driftlock)`);
+      console.error(`no inventory found at ${repo}/.inifore/inventory.json (run: inifore scan ${repo} --out .inifore)`);
       return 2;
     }
   } else {

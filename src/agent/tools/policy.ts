@@ -1,7 +1,7 @@
 // Repository confinement + permission policy, checked before any tool runs
 // (OpenCode permission.assert equivalent). All paths resolve inside the
 // realpath of the repo; writes to .git are always denied and writes to
-// .driftlock are denied (harness-owned artifacts).
+// .inifore are denied (harness-owned artifacts).
 
 import { realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
@@ -82,7 +82,7 @@ export async function confinePath(
   if (first === '.git') {
     throw new ToolError('policy', `refusing to access .git path: ${inputPath}`);
   }
-  if (opts.write && first === '.driftlock') {
+  if (opts.write && first === '.inifore') {
     throw new ToolError('policy', `refusing to write harness-owned path: ${inputPath}`);
   }
   return { abs, rel };

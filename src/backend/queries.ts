@@ -7,7 +7,21 @@ import type {
   RemediationRow,
   RepoRow,
 } from './db.ts';
-import { getJob, getInvestigationForDrift, getPullRequestForDrift, getRemediationForDrift, listRepos, listRepoSources, toDrift, toJob, toPullRequest, toRemediation, toRepo } from './db.ts';
+import {
+  getJob,
+  getInvestigationForDrift,
+  getPullRequestForDrift,
+  getRemediationForDrift,
+  getRepoRecordById,
+  listRemediationPullRequestsForUser,
+  listRepos,
+  listRepoSources,
+  toDrift,
+  toJob,
+  toRemediation,
+  toRepo,
+} from './db.ts';
+import { kvGet } from './pipeline/shared.ts';
 
 export interface DriftListItem {
   drift: DriftRow;
@@ -80,15 +94,18 @@ const DRIFT_SELECT = `
   LEFT JOIN investigations i ON i.drift_id = d.id
   LEFT JOIN remediations rem ON rem.drift_id = d.id
   LEFT JOIN pull_requests pr ON pr.remediation_id = rem.id
-  WHERE d.user_id = ? AND r.removed_at IS NULL
+  WHERE d.user_id = $1 AND r.removed_at IS NULL
 `;
 
 export type DriftFilter = 'all' | 'breaking' | 'affected' | 'needs_review' | 'not_affected' | 'attention' | 'proven' | 'discovering' | 'awaiting_review';
 
-export function listDrift(db: Database, userId: string, options: { limit?: number; filter?: DriftFilter; repoId?: string } = {}): DriftListItem[] {
+export async function listDrift(db: Database, userId: string, options: { limit?: number; filter?: DriftFilter; repoId?: string } = {}): Promise<DriftListItem[]> {
   const clauses: string[] = [];
   const params: (string | number)[] = [userId];
-  if (options.repoId) { clauses.push('AND d.repo_id = ?'); params.push(options.repoId); }
+  if (options.repoId) {
+    params.push(options.repoId);
+    clauses.push(`AND d.repo_id = $${params.length}`);
+  }
   const filter = options.filter ?? 'all';
   if (filter === 'breaking') clauses.push("AND d.severity = 'breaking'");
   if (filter === 'affected') clauses.push("AND i.classification = 'affected'");
@@ -97,24 +114,25 @@ export function listDrift(db: Database, userId: string, options: { limit?: numbe
   if (filter === 'attention') clauses.push("AND (i.id IS NULL OR i.classification = 'potentially_affected' OR i.status = 'needs_review' OR (i.classification = 'affected' AND (rem.id IS NULL OR rem.status <> 'proven')))");
   if (filter === 'proven') clauses.push("AND rem.status = 'proven'");
   const limit = Math.max(1, Math.min(options.limit ?? 100, 500));
-  const sql = `${DRIFT_SELECT} ${clauses.join(' ')} ORDER BY d.detected_at DESC LIMIT ${limit}`;
-  return db.prepare(sql).all(...params).map(mapDriftRow);
+  params.push(limit);
+  const sql = `${DRIFT_SELECT} ${clauses.join(' ')} ORDER BY d.detected_at DESC LIMIT $${params.length}`;
+  return (await db.all(sql, params)).map(mapDriftRow);
 }
 
-export function getDriftDetail(db: Database, userId: string, driftId: string): {
+export async function getDriftDetail(db: Database, userId: string, driftId: string): Promise<{
   item: DriftListItem;
   investigation: InvestigationRow | null;
   remediation: RemediationRow | null;
   pullRequest: PullRequestRow | null;
-} | null {
-  const row = db.prepare(`${DRIFT_SELECT} AND d.id = ?`).get(userId, driftId);
+} | null> {
+  const row = await db.get(`${DRIFT_SELECT} AND d.id = $2`, [userId, driftId]);
   if (!row) return null;
   const item = mapDriftRow(row);
   return {
     item,
-    investigation: getInvestigationForDrift(db, item.drift.id),
-    remediation: getRemediationForDrift(db, item.drift.id),
-    pullRequest: getPullRequestForDrift(db, item.drift.id),
+    investigation: await getInvestigationForDrift(db, item.drift.id),
+    remediation: await getRemediationForDrift(db, item.drift.id),
+    pullRequest: await getPullRequestForDrift(db, item.drift.id),
   };
 }
 
@@ -129,11 +147,11 @@ export interface DashboardCounts {
   openPullRequests: number;
 }
 
-function discoveredProviderNames(db: Database, repoId: string): string[] {
-  const row = db.prepare('SELECT value FROM repo_kv WHERE repo_id = ? AND key = ?').get(repoId, 'discovery-result');
-  if (!row || typeof row.value !== 'string') return [];
+async function discoveredProviderNames(db: Database, repoId: string): Promise<string[]> {
+  const value = await kvGet(db, repoId, 'discovery-result');
+  if (value === null) return [];
   let parsed: unknown;
-  try { parsed = JSON.parse(row.value); } catch { return []; }
+  try { parsed = JSON.parse(value); } catch { return []; }
   if (typeof parsed !== 'object' || parsed === null) return [];
   const providers = Reflect.get(parsed, 'providers');
   if (!Array.isArray(providers)) return [];
@@ -146,34 +164,42 @@ function discoveredProviderNames(db: Database, repoId: string): string[] {
   return out;
 }
 
-export function dashboardCounts(db: Database, userId: string): DashboardCounts {
-  const repos = listRepos(db, userId);
+export async function dashboardCounts(db: Database, userId: string): Promise<DashboardCounts> {
+  const repos = await listRepos(db, userId);
   let providers = 0;
   for (const repo of repos) {
-    const names = new Set(listRepoSources(db, repo.id).map((source) => source.provider));
-    for (const name of discoveredProviderNames(db, repo.id)) names.add(name);
+    const names = new Set((await listRepoSources(db, repo.id)).map((source) => source.provider));
+    for (const name of await discoveredProviderNames(db, repo.id)) names.add(name);
     providers += names.size;
   }
-  const driftCounts = db.prepare(`
-    SELECT COUNT(*) AS total,
-      SUM(CASE WHEN d.severity = 'breaking' THEN 1 ELSE 0 END) AS breaking
-    FROM drift_events d JOIN repos r ON r.id = d.repo_id
-    WHERE d.user_id = ? AND r.removed_at IS NULL
-  `).get(userId);
-  const attention = db.prepare(`
-    SELECT COUNT(*) AS total FROM drift_events d
-    JOIN repos r ON r.id = d.repo_id
-    LEFT JOIN investigations i ON i.drift_id = d.id
-    WHERE d.user_id = ? AND r.removed_at IS NULL AND (
-      i.id IS NULL
-      OR i.classification = 'potentially_affected'
-      OR i.status = 'needs_review'
-      OR (i.classification = 'affected' AND NOT EXISTS (SELECT 1 FROM remediations rem WHERE rem.drift_id = d.id AND rem.status = 'proven'))
-    )
-  `).get(userId);
-  const investigations = db.prepare("SELECT COUNT(*) AS total FROM investigations WHERE user_id = ? AND status = 'running'").get(userId);
-  const fixes = db.prepare("SELECT COUNT(*) AS total FROM remediations WHERE user_id = ? AND status = 'proven'").get(userId);
-  const prs = db.prepare("SELECT COUNT(*) AS total FROM pull_requests WHERE user_id = ? AND status = 'created' AND (state IS NULL OR state = 'open')").get(userId);
+  const driftCounts = await db.get(
+    `SELECT COUNT(*) AS total,
+       SUM(CASE WHEN d.severity = 'breaking' THEN 1 ELSE 0 END) AS breaking
+     FROM drift_events d JOIN repos r ON r.id = d.repo_id
+     WHERE d.user_id = $1 AND r.removed_at IS NULL`,
+    [userId],
+  );
+  const attention = await db.get(
+    `SELECT COUNT(*) AS total FROM drift_events d
+     JOIN repos r ON r.id = d.repo_id
+     LEFT JOIN investigations i ON i.drift_id = d.id
+     WHERE d.user_id = $1 AND r.removed_at IS NULL AND (
+       i.id IS NULL
+       OR i.classification = 'potentially_affected'
+       OR i.status = 'needs_review'
+       OR (i.classification = 'affected' AND NOT EXISTS (SELECT 1 FROM remediations rem WHERE rem.drift_id = d.id AND rem.status = 'proven'))
+     )`,
+    [userId],
+  );
+  const investigations = await db.get(
+    "SELECT COUNT(*) AS total FROM investigations WHERE user_id = $1 AND status = 'running'",
+    [userId],
+  );
+  const fixes = await db.get("SELECT COUNT(*) AS total FROM remediations WHERE user_id = $1 AND status = 'proven'", [userId]);
+  const prs = await db.get(
+    "SELECT COUNT(*) AS total FROM pull_requests WHERE user_id = $1 AND status = 'created' AND (state IS NULL OR state = 'open')",
+    [userId],
+  );
   return {
     repositories: repos.length,
     providers,
@@ -186,25 +212,58 @@ export function dashboardCounts(db: Database, userId: string): DashboardCounts {
   };
 }
 
-export function recentJobs(db: Database, userId: string, limit = 8): JobRow[] {
-  return db.prepare('SELECT * FROM jobs WHERE user_id = ? ORDER BY created_at DESC LIMIT ?')
-    .all(userId, Math.max(1, Math.min(limit, 50)))
-    .map((row) => toJob(row));
+export async function recentJobs(db: Database, userId: string, limit = 8): Promise<JobRow[]> {
+  const rows = await db.all('SELECT * FROM jobs WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2', [
+    userId,
+    Math.max(1, Math.min(limit, 50)),
+  ]);
+  return rows.map((row) => toJob(row));
 }
 
 export type JobPayloadKey = 'repoId' | 'driftId' | 'pullRequestId';
 
-export function activeJobFor(db: Database, userId: string, type: JobRow['type'], key: JobPayloadKey, value: string): JobRow | null {
-  const column = `json_extract(payload, '$.${key}')`;
-  const row = db.prepare(`
-    SELECT * FROM jobs WHERE user_id = ? AND type = ? AND status IN ('queued','running') AND ${column} = ?
-    ORDER BY created_at DESC LIMIT 1
-  `).get(userId, type, value);
+export async function activeJobFor(db: Database, userId: string, type: JobRow['type'], key: JobPayloadKey, value: string): Promise<JobRow | null> {
+  const row = await db.get(
+    `SELECT * FROM jobs WHERE user_id = $1 AND type = $2 AND status IN ('queued','running')
+       AND payload->>$3 = $4
+     ORDER BY created_at DESC LIMIT 1`,
+    [userId, type, key, value],
+  );
   return row ? toJob(row) : null;
 }
 
-export function jobScoped(db: Database, userId: string, jobId: string): JobRow | null {
-  const job = getJob(db, jobId);
+export interface ActiveJobSummary {
+  id: string;
+  type: string;
+  status: string;
+  progress: number;
+  message: string;
+}
+
+export async function activeJobForTarget(
+  db: Database,
+  userId: string,
+  key: 'repoId' | 'driftId',
+  value: string,
+): Promise<ActiveJobSummary | null> {
+  const row = await db.get(
+    `SELECT id, type, status, progress, message FROM jobs
+     WHERE user_id = $1 AND status IN ('queued','running') AND payload->>$2 = $3
+     ORDER BY created_at DESC LIMIT 1`,
+    [userId, key, value],
+  );
+  if (!row || typeof row['id'] !== 'string') return null;
+  return {
+    id: row['id'],
+    type: String(row['type'] ?? ''),
+    status: String(row['status'] ?? ''),
+    progress: Number(row['progress'] ?? 0),
+    message: String(row['message'] ?? ''),
+  };
+}
+
+export async function jobScoped(db: Database, userId: string, jobId: string): Promise<JobRow | null> {
+  const job = await getJob(db, jobId);
   return job && job.user_id === userId ? job : null;
 }
 
@@ -216,52 +275,46 @@ export interface RepoSummary {
   breaking: number;
 }
 
-export function repoSummaries(db: Database, userId: string): RepoSummary[] {
-  return listRepos(db, userId).map((repo) => {
-    const sources = listRepoSources(db, repo.id);
-    const counts = db.prepare(`
-      SELECT COUNT(*) AS total, SUM(CASE WHEN severity = 'breaking' THEN 1 ELSE 0 END) AS breaking
-      FROM drift_events WHERE repo_id = ?
-    `).get(repo.id);
+export async function repoSummaries(db: Database, userId: string): Promise<RepoSummary[]> {
+  const repos = await listRepos(db, userId);
+  const summaries: RepoSummary[] = [];
+  for (const repo of repos) {
+    const sources = await listRepoSources(db, repo.id);
+    const counts = await db.get(
+      `SELECT COUNT(*) AS total, SUM(CASE WHEN severity = 'breaking' THEN 1 ELSE 0 END) AS breaking
+       FROM drift_events WHERE repo_id = $1`,
+      [repo.id],
+    );
     const names = new Set(sources.map((source) => source.provider));
-    for (const name of discoveredProviderNames(db, repo.id)) names.add(name);
-    return {
+    for (const name of await discoveredProviderNames(db, repo.id)) names.add(name);
+    summaries.push({
       repo,
       providers: [...names],
       sources: sources.length,
       changes: Number(counts?.total ?? 0),
       breaking: Number(counts?.breaking ?? 0),
-    };
-  });
+    });
+  }
+  return summaries;
 }
 
-export function pullRequestsForUser(db: Database, userId: string): { pr: PullRequestRow; repo: RepoRow; driftId: string; summary: string }[] {
-  const rows = db.prepare(`
-    SELECT pr.*, r.id AS r_id, d.id AS drift_id, d.summary AS drift_summary
-    FROM pull_requests pr
-    JOIN remediations rem ON rem.id = pr.remediation_id
-    JOIN drift_events d ON d.id = rem.drift_id
-    JOIN repos r ON r.id = pr.repo_id
-    WHERE pr.user_id = ? AND r.removed_at IS NULL
-    ORDER BY pr.created_at DESC
-  `).all(userId);
+export async function pullRequestsForUser(db: Database, userId: string): Promise<{ pr: PullRequestRow; repo: RepoRow; driftId: string; summary: string }[]> {
+  const rows = await listRemediationPullRequestsForUser(db, userId);
   const out: { pr: PullRequestRow; repo: RepoRow; driftId: string; summary: string }[] = [];
   for (const row of rows) {
-    const repoRow = db.prepare('SELECT * FROM repos WHERE id = ?').get(String(row.repo_id));
-    if (!repoRow) continue;
-    out.push({
-      pr: toPullRequest({ ...row, id: row.id }),
-      repo: toRepo(repoRow),
-      driftId: String(row.drift_id),
-      summary: String(row.drift_summary ?? ''),
-    });
+    const repo = await getRepoRecordById(db, row.repoId);
+    if (!repo) continue;
+    out.push({ pr: row.pr, repo, driftId: row.driftId, summary: row.summary });
   }
   return out;
 }
 
 export { toRemediation };
 
-export function latestActiveJob(db: Database, userId: string): JobRow | null {
-  const row = db.prepare("SELECT * FROM jobs WHERE user_id = ? AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1").get(userId);
+export async function latestActiveJob(db: Database, userId: string): Promise<JobRow | null> {
+  const row = await db.get(
+    "SELECT * FROM jobs WHERE user_id = $1 AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1",
+    [userId],
+  );
   return row ? toJob(row) : null;
 }

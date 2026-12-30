@@ -3,9 +3,16 @@ import type { WebConfig } from './config.ts';
 import { recoverInterruptedJobs, startWorker } from './jobs.ts';
 import { createHandlers, reconcileStaleRuns } from './worker.ts';
 import { startScheduler } from './scheduler.ts';
+import { backendLog, type OpsLogger } from './opsLog.ts';
 
 export interface Lifecycle {
   stop(): Promise<void>;
+}
+
+export interface LifecycleDeps {
+  db: Database;
+  config: WebConfig;
+  log?: OpsLogger;
 }
 
 /**
@@ -15,31 +22,40 @@ export interface Lifecycle {
  * server.ts; keeping it here is the seam that lets a future worker process
  * run the same handlers without the HTTP server.
  */
-export function startLifecycle(deps: { db: Database; config: WebConfig }): Lifecycle {
+export async function startLifecycle(deps: LifecycleDeps): Promise<Lifecycle> {
   const { db, config } = deps;
+  const log = deps.log ?? backendLog;
   // This process is taking ownership of the database, so every `running`
   // job belongs to a previous (now dead) process regardless of heartbeat
   // age. Recover with a zero staleness threshold; the worker also sweeps
   // stale jobs periodically with the default threshold while running.
-  const recovered = recoverInterruptedJobs(db, 0);
-  const reconciled = reconcileStaleRuns(db);
+  const recovered = await recoverInterruptedJobs(db, 0);
+  const reconciled = await reconcileStaleRuns(db);
   if (recovered > 0 || reconciled.investigations > 0 || reconciled.remediations > 0) {
-    console.log(`[inifore] recovered ${recovered} job(s); reconciled ${reconciled.investigations} investigation(s), ${reconciled.remediations} remediation(s)`);
+    log.info('jobs_recovered', `recovered ${recovered} job(s); reconciled ${reconciled.investigations} investigation(s), ${reconciled.remediations} remediation(s)`, {
+      recoveredJobs: recovered,
+      reconciledInvestigations: reconciled.investigations,
+      reconciledRemediations: reconciled.remediations,
+    });
   }
 
   const worker = startWorker(db, {
     handlers: createHandlers({ db, config }),
     timeoutMs: config.jobTimeoutMs,
     onError: (jobId, error) => {
-      console.error(`[inifore] job ${jobId} failed:`, error instanceof Error ? error.message : error);
+      log.error('job_failed', `job ${jobId} failed`, { jobId, error });
     },
   });
   const scheduler = startScheduler(db, config);
 
   return {
     async stop(): Promise<void> {
-      scheduler.stop();
-      await worker.stop();
+      // Both stop paths are independent; run them together so a slow worker
+      // drain does not delay the scheduler's stop (or vice versa), then
+      // surface the first failure so shutdown can report a non-zero exit.
+      const results = await Promise.allSettled([scheduler.stop(), worker.stop()]);
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure && failure.status === 'rejected') throw failure.reason;
     },
   };
 }

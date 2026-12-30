@@ -26,6 +26,8 @@ export interface ManagedAiConfig {
 export interface WebConfig {
   port: number;
   host: string;
+  /** PostgreSQL connection string. Required at runtime; defaults to local Docker Compose. */
+  databaseUrl: string;
   publicUrl: string;
   /** Separate frontend origin: OAuth redirect target and the only browser CORS origin allowed. */
   frontendUrl: string;
@@ -43,6 +45,8 @@ export interface WebConfig {
   testCmd: string;
   agentTimeoutMs: number;
   jobTimeoutMs: number;
+  /** Upper bound for the whole SIGTERM/SIGINT shutdown sequence (ms). */
+  shutdownTimeoutMs: number;
   /** HTTP endpoint that accepts signed runner jobs (self-hosted/pool runner). */
   runnerUrl: string | null;
   /** `owner/repo` whose workflow handles jobs via repository_dispatch (GitHub/Blacksmith). */
@@ -115,9 +119,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return {
     port,
     host,
+    databaseUrl: envString(env, 'DATABASE_URL') ?? 'postgres://inifore:inifore@127.0.0.1:5432/inifore',
     publicUrl: (envString(env, 'DRIFTLOCK_PUBLIC_URL') ?? `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`).replace(/\/+$/, ''),
     frontendUrl: (envString(env, 'INIFORE_FRONTEND_URL') ?? 'http://127.0.0.1:5173').replace(/\/+$/, ''),
-    dataDir: resolve(envString(env, 'DRIFTLOCK_DATA_DIR') ?? '.driftlock/web'),
+    dataDir: resolve(envString(env, 'DRIFTLOCK_DATA_DIR') ?? '.inifore/web'),
     secret: configuredSecret ?? randomBytes(32).toString('hex'),
     // Development switches must never be enabled in a production deployment.
     allowLocalAuth: !production && envBool(env, 'DRIFTLOCK_ALLOW_LOCAL_AUTH'),
@@ -127,6 +132,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     testCmd: envString(env, 'DRIFTLOCK_TEST_CMD') ?? 'npm test',
     agentTimeoutMs: envInt(env, 'DRIFTLOCK_AGENT_TIMEOUT_MS', 10 * 60 * 1000),
     jobTimeoutMs: envInt(env, 'DRIFTLOCK_JOB_TIMEOUT_MS', 20 * 60 * 1000),
+    // Shutdown must always terminate; the bound is enforced by main.ts.
+    shutdownTimeoutMs: envInt(env, 'DRIFTLOCK_SHUTDOWN_TIMEOUT_MS', 10_000),
     runnerUrl: envString(env, 'DRIFTLOCK_RUNNER_URL'),
     runnerGithubRepo: envString(env, 'DRIFTLOCK_RUNNER_GITHUB_REPO'),
     autoSyncMs: envInt(env, 'DRIFTLOCK_AUTO_SYNC_MS', 0),

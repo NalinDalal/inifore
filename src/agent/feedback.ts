@@ -314,6 +314,6 @@ export function feedbackToEvaluationCase(
     createdAt: new Date().toISOString(),
     createdBy: 'developer',
     status: 'pending',
-    tags: ['driftlock', feedback.category, ...(provider ? [provider] : [])],
+    tags: ['inifore', feedback.category, ...(provider ? [provider] : [])],
   };
 };

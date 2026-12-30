@@ -20,75 +20,102 @@ const RETRYABLE: JobRow['type'][] = ['sync_repo', 'refresh_pr'];
  * Queue a job. Callers add a dedupe key when a second identical click would
  * duplicate work; an active job with that key is returned instead.
  */
-export function enqueueJob(db: Database, input: EnqueueInput): EnqueuedJob {
-  if (input.dedupeKey) {
-    const active = db.prepare(
-      "SELECT id FROM jobs WHERE user_id = ? AND dedupe_key = ? AND status IN ('queued','running')",
-    ).get(input.userId, input.dedupeKey);
-    if (active) return { id: String(active.id), existing: true };
-  }
+export async function enqueueJob(db: Database, input: EnqueueInput): Promise<EnqueuedJob> {
   const id = newId('job');
   const now = nowIso();
   const maxAttempts = input.maxAttempts ?? (RETRYABLE.includes(input.type) ? 3 : 1);
-  db.prepare(`
+  const insertSql = `
     INSERT INTO jobs (id, user_id, type, status, progress, message, payload, attempt, max_attempts, dedupe_key, created_at, updated_at)
-    VALUES (?, ?, ?, 'queued', 0, 'queued', ?, 0, ?, ?, ?, ?)
-  `).run(id, input.userId, input.type, JSON.stringify(input.payload), maxAttempts, input.dedupeKey ?? null, now, now);
-  return { id, existing: false };
+    VALUES ($1, $2, $3, 'queued', 0, 'queued', $4, 0, $5, $6, $7, $8)
+  `;
+  const insertParams = [
+    id,
+    input.userId,
+    input.type,
+    JSON.stringify(input.payload),
+    maxAttempts,
+    input.dedupeKey ?? null,
+    now,
+    now,
+  ];
+  if (!input.dedupeKey) {
+    await db.run(insertSql, insertParams);
+    return { id, existing: false };
+  }
+  return db.transaction(async (tx) => {
+    const active = await tx.get(
+      "SELECT id FROM jobs WHERE user_id = $1 AND dedupe_key = $2 AND status IN ('queued','running')",
+      [input.userId, input.dedupeKey],
+    );
+    if (active) return { id: String(active['id']), existing: true };
+    const inserted = await tx.run(`${insertSql} ON CONFLICT DO NOTHING`, insertParams);
+    if (inserted.changes === 0) {
+      const concurrent = await tx.get(
+        "SELECT id FROM jobs WHERE user_id = $1 AND dedupe_key = $2 AND status IN ('queued','running')",
+        [input.userId, input.dedupeKey],
+      );
+      return { id: concurrent ? String(concurrent['id']) : id, existing: true };
+    }
+    return { id, existing: false };
+  });
 }
 
-export function claimNextJob(db: Database): JobRow | null {
-  const row = db.prepare(
-    "SELECT * FROM jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1",
-  ).get();
-  if (!row) return null;
-  const id = String(row.id);
+export async function claimNextJob(db: Database): Promise<JobRow | null> {
   const now = nowIso();
-  const updated = db.prepare(`
-    UPDATE jobs SET status = 'running', attempt = attempt + 1, started_at = ?, heartbeat_at = ?, updated_at = ?, message = 'starting'
-    WHERE id = ? AND status = 'queued'
-  `).run(now, now, now, id);
-  if (updated.changes === 0) return null;
-  const claimed = db.prepare('SELECT * FROM jobs WHERE id = ?').get(id);
+  const claimed = await db.get(
+    `UPDATE jobs SET status = 'running', attempt = attempt + 1, started_at = $1, heartbeat_at = $2,
+       updated_at = $3, message = 'starting'
+     WHERE id = (
+       SELECT id FROM jobs WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1
+     ) AND status = 'queued'
+     RETURNING *`,
+    [now, now, now],
+  );
   return claimed ? toJob(claimed) : null;
 }
 
-export function reportProgress(db: Database, jobId: string, progress: number, message: string): void {
+export async function reportProgress(db: Database, jobId: string, progress: number, message: string): Promise<void> {
   const clamped = Math.max(0, Math.min(99, Math.round(progress)));
-  db.prepare('UPDATE jobs SET progress = ?, message = ?, heartbeat_at = ?, updated_at = ? WHERE id = ? AND status = ?')
-    .run(clamped, message, nowIso(), nowIso(), jobId, 'running');
+  const now = nowIso();
+  await db.run(
+    'UPDATE jobs SET progress = $1, message = $2, heartbeat_at = $3, updated_at = $4 WHERE id = $5 AND status = $6',
+    [clamped, message, now, now, jobId, 'running'],
+  );
 }
 
-export function completeJob(db: Database, jobId: string, result: Record<string, unknown>): void {
+export async function completeJob(db: Database, jobId: string, result: Record<string, unknown>): Promise<void> {
   const now = nowIso();
-  db.prepare(`
-    UPDATE jobs SET status = 'succeeded', progress = 100, message = 'done', result = ?, error = NULL,
-      finished_at = ?, updated_at = ?, heartbeat_at = ?
-    WHERE id = ?
-  `).run(JSON.stringify(result), now, now, now, jobId);
+  await db.run(
+    `UPDATE jobs SET status = 'succeeded', progress = 100, message = 'done', result = $1, error = NULL,
+       finished_at = $2, updated_at = $3, heartbeat_at = $4
+     WHERE id = $5`,
+    [JSON.stringify(result), now, now, now, jobId],
+  );
 }
 
 /**
  * A failure only retries when retrying is safe. Investigation, remediation and
  * PR creation are one-shot: repeating them can duplicate side effects.
  */
-export function failJob(db: Database, jobId: string, error: string): 'queued' | 'failed' {
-  const row = db.prepare('SELECT * FROM jobs WHERE id = ?').get(jobId);
+export async function failJob(db: Database, jobId: string, error: string): Promise<'queued' | 'failed'> {
+  const row = await db.get('SELECT * FROM jobs WHERE id = $1', [jobId]);
   if (!row) return 'failed';
   const job = toJob(row);
   const now = nowIso();
   const canRetry = job.attempt < job.max_attempts;
   if (canRetry) {
-    db.prepare(`
-      UPDATE jobs SET status = 'queued', message = ?, error = ?, progress = 0, updated_at = ?, heartbeat_at = NULL
-      WHERE id = ?
-    `).run(`retrying after: ${error}`, error.slice(0, 2000), now, jobId);
+    await db.run(
+      `UPDATE jobs SET status = 'queued', message = $1, error = $2, progress = 0, updated_at = $3, heartbeat_at = NULL
+       WHERE id = $4`,
+      [`retrying after: ${error}`, error.slice(0, 2000), now, jobId],
+    );
     return 'queued';
   }
-  db.prepare(`
-    UPDATE jobs SET status = 'failed', message = 'failed', error = ?, finished_at = ?, updated_at = ?
-    WHERE id = ?
-  `).run(error.slice(0, 4000), now, now, jobId);
+  await db.run(
+    `UPDATE jobs SET status = 'failed', message = 'failed', error = $1, finished_at = $2, updated_at = $3
+     WHERE id = $4`,
+    [error.slice(0, 4000), now, now, jobId],
+  );
   return 'failed';
 }
 
@@ -97,31 +124,37 @@ export function failJob(db: Database, jobId: string, error: string): 'queued' | 
  * the operation is safe to repeat) or marked failed so the UI never shows a
  * phantom investigation.
  */
-export function recoverInterruptedJobs(db: Database, staleMs = 5 * 60 * 1000): number {
+export async function recoverInterruptedJobs(db: Database, staleMs = 5 * 60 * 1000): Promise<number> {
   const cutoff = new Date(Date.now() - staleMs).toISOString();
-  const rows = db.prepare("SELECT * FROM jobs WHERE status = 'running' OR (status = 'queued' AND attempt > 0)").all();
-  let recovered = 0;
-  for (const row of rows) {
-    const job = toJob(row);
-    const heartbeat = job.heartbeat_at ?? job.started_at;
-    if (job.status === 'running' && heartbeat && heartbeat > cutoff) continue;
-    if (job.status === 'queued' && job.attempt === 0) continue;
-    recovered += 1;
-    if (job.attempt < job.max_attempts) {
-      db.prepare("UPDATE jobs SET status = 'queued', message = 'recovered after interruption', error = ?, updated_at = ? WHERE id = ?")
-        .run('interrupted while running; safe to retry', nowIso(), job.id);
-      continue;
+  return db.transaction(async (tx) => {
+    const rows = await tx.all("SELECT * FROM jobs WHERE status = 'running' OR (status = 'queued' AND attempt > 0)");
+    let recovered = 0;
+    for (const row of rows) {
+      const job = toJob(row);
+      const heartbeat = job.heartbeat_at ?? job.started_at;
+      if (job.status === 'running' && heartbeat && heartbeat > cutoff) continue;
+      if (job.status === 'queued' && job.attempt === 0) continue;
+      recovered += 1;
+      if (job.attempt < job.max_attempts) {
+        await tx.run(
+          "UPDATE jobs SET status = 'queued', message = 'recovered after interruption', error = $1, updated_at = $2 WHERE id = $3",
+          ['interrupted while running; safe to retry', nowIso(), job.id],
+        );
+        continue;
+      }
+      await tx.run(
+        "UPDATE jobs SET status = 'failed', message = 'interrupted', error = $1, finished_at = $2, updated_at = $3 WHERE id = $4",
+        ['interrupted while running; manual review required', nowIso(), nowIso(), job.id],
+      );
     }
-    db.prepare("UPDATE jobs SET status = 'failed', message = 'interrupted', error = ?, finished_at = ?, updated_at = ? WHERE id = ?")
-      .run('interrupted while running; manual review required', nowIso(), nowIso(), job.id);
-  }
-  return recovered;
+    return recovered;
+  });
 }
 
 export interface JobContext {
   db: Database;
   job: JobRow;
-  report: (progress: number, message: string) => void;
+  report: (progress: number, message: string) => void | Promise<void>;
 }
 
 export type JobHandler = (context: JobContext) => Promise<Record<string, unknown>>;
@@ -148,15 +181,24 @@ export function startWorker(db: Database, options: WorkerOptions): Worker {
   let running = false;
   let timer: NodeJS.Timeout | null = null;
 
+  async function touchHeartbeat(jobId: string): Promise<void> {
+    const now = nowIso();
+    await db.run('UPDATE jobs SET heartbeat_at = $1, updated_at = $2 WHERE id = $3 AND status = $4', [
+      now,
+      now,
+      jobId,
+      'running',
+    ]);
+  }
+
   async function execute(job: JobRow): Promise<void> {
     const handler = options.handlers[job.type];
     if (!handler) {
-      failJob(db, job.id, `no handler registered for ${job.type}`);
+      await failJob(db, job.id, `no handler registered for ${job.type}`);
       return;
     }
     const heartbeat = setInterval(() => {
-      db.prepare('UPDATE jobs SET heartbeat_at = ?, updated_at = ? WHERE id = ? AND status = ?')
-        .run(nowIso(), nowIso(), job.id, 'running');
+      void touchHeartbeat(job.id).catch((error) => { options.onError?.(job.id, error); });
     }, 10_000);
     heartbeat.unref();
 
@@ -170,14 +212,14 @@ export function startWorker(db: Database, options: WorkerOptions): Worker {
         handler({
           db,
           job,
-          report: (progress, message) => reportProgress(db, job.id, progress, message),
+          report: async (progress, message) => { await reportProgress(db, job.id, progress, message); },
         }),
         timeout,
       ]);
-      completeJob(db, job.id, result);
+      await completeJob(db, job.id, result);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      failJob(db, job.id, message);
+      await failJob(db, job.id, message);
       options.onError?.(job.id, error);
     } finally {
       clearInterval(heartbeat);
@@ -192,8 +234,8 @@ export function startWorker(db: Database, options: WorkerOptions): Worker {
       // Reclaim jobs whose worker died without checkpointing (heartbeat
       // older than the stale threshold). Live jobs keep beating, so they
       // are never stolen here.
-      recoverInterruptedJobs(db);
-      const job = claimNextJob(db);
+      await recoverInterruptedJobs(db);
+      const job = await claimNextJob(db);
       if (!job) return false;
       await execute(job);
       return true;
@@ -204,10 +246,21 @@ export function startWorker(db: Database, options: WorkerOptions): Worker {
 
   function schedule(): void {
     if (stopped) return;
-    timer = setTimeout(async () => {
+    timer = setTimeout(() => {
       timer = null;
-      await tick();
-      schedule();
+      void (async () => {
+        try {
+          await tick();
+        } catch (error) {
+          try {
+            options.onError?.('worker', error);
+          } catch {
+            // An error reporter must not stop the polling loop.
+          }
+        } finally {
+          schedule();
+        }
+      })();
     }, options.pollMs ?? 500);
     timer.unref();
   }

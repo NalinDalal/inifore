@@ -49,7 +49,7 @@ export interface FixArgs extends ObserveArgs {
   allowDirty: boolean;
   prepareOnly: boolean;
   timeoutMs?: number;
-  onCommand?: (event: CommandEvent) => void;
+  onCommand?: (event: CommandEvent) => void | Promise<void>;
   /** Agent investigation context used when deterministic impacts are absent. */
   investigation?: InvestigationHint | null;
   /** Raw change event (web/runner) for packet evidence. */
@@ -125,10 +125,10 @@ function cancelledError(signal?: AbortSignal): string | null {
 }
 
 async function runAgent(repo: string, agentCmd: string, prompt: string, quiet: boolean, timeoutMs: number | undefined, onCommand: FixArgs['onCommand'], round: number, signal?: AbortSignal): Promise<{ exit: number | null; timedOut: boolean; cancelled: boolean; durationMs: number; output: string }> {
-  onCommand?.({ type: 'command.started', command: agentCmd, cwd: repo, round });
+  await onCommand?.({ type: 'command.started', command: agentCmd, cwd: repo, round });
   // The prompt is passed as one argv element; no shell parsing happens.
   const res = await runCommandCapture(repo, agentCmd, { timeoutMs, maxOutput: 8000, extraArgs: [prompt], signal });
-  onCommand?.({ type: 'command.finished', command: agentCmd, cwd: repo, round, exitCode: res.exitCode, durationMs: res.durationMs, output: res.output, timedOut: res.timedOut });
+  await onCommand?.({ type: 'command.finished', command: agentCmd, cwd: repo, round, exitCode: res.exitCode, durationMs: res.durationMs, output: res.output, timedOut: res.timedOut });
   if (!quiet && res.output) console.log(res.output);
   return { exit: res.exitCode, timedOut: res.timedOut, cancelled: res.error === 'cancelled', durationMs: res.durationMs, output: res.output };
 }
@@ -183,7 +183,7 @@ function buildAgentPrompt(packetPath: string, feedbackPath: string | null): stri
     'Make the minimal correct code change. For adoption/new-feature changes, only make concrete low-risk changes evidenced by existing usage; do not speculate.',
     'Edit the source code and tests as needed. Do not weaken or delete existing tests.',
     'Run the test command from the packet before finishing.',
-    'Write a JSON self-proof to .driftlock/self-proof.json with shape {"passed":boolean,"testCommand":string,"commands":[string],"notes":[string]}.',
+    'Write a JSON self-proof to .inifore/self-proof.json with shape {"passed":boolean,"testCommand":string,"commands":[string],"notes":[string]}.',
     'When done, leave the fixed code in the working tree.',
   ].join(' ');
   if (!feedbackPath) return base;
@@ -289,7 +289,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
       record.reason = reason;
       await saveRun(args.repo, record);
     }
-    return { code, report, packetPath, reason, runId, runDir: join(args.repo, '.driftlock', 'runs', runId) };
+    return { code, report, packetPath, reason, runId, runDir: join(args.repo, '.inifore', 'runs', runId) };
   };
 
   const fail = async (reason: string, code: 0 | 1 | 2 = 2, report: RemediationReport | null = null, packetPath: string | null = null): Promise<FixRunResult> => {
@@ -344,7 +344,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
     const impacted = impactedSourceFiles(impacts);
     const hinted = (investigation?.impactedFiles ?? [])
       .map((file) => file.replace(/^\.\//, '').replace(/:\d+$/, ''))
-      .filter((file) => file.length > 0 && !file.startsWith('.driftlock/'));
+      .filter((file) => file.length > 0 && !file.startsWith('.inifore/'));
     const sourceTargets = [...new Set([...impacted, ...hinted])].filter((file) => !isTestFile(file));
     const sourceFiles = await readRepoFiles(args.repo, sourceTargets);
     const testFiles = await collectTestFiles(args.repo);
@@ -362,7 +362,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
       investigation,
       event: args.event ?? null,
     });
-    const packetDir = join(args.repo, '.driftlock');
+    const packetDir = join(args.repo, '.inifore');
     await mkdir(packetDir, { recursive: true });
     const packetPath = join(packetDir, 'packet.md');
     await writeFile(packetPath, `${renderPacket(packet)}\n`, 'utf8');
@@ -454,7 +454,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
         await recordEvent(record, args, 'agent.completed', 'agent', { executor: 'tools', steps: loopRes.steps, toolCalls: loopRes.results.length, stoppedReason: loopRes.stoppedReason, cancelled: agentCancelled, round }, round);
         if (!args.quiet) console.log(`tool agent: ${loopRes.results.length} call(s) in ${loopRes.steps} step(s) (${loopRes.stoppedReason})`);
       } else {
-        const prompt = buildAgentPrompt(join('.driftlock', 'packet.md'), feedbackPath);
+        const prompt = buildAgentPrompt(join('.inifore', 'packet.md'), feedbackPath);
         const agentRes = await runAgent(args.repo, args.agent as string, prompt, args.quiet, args.timeoutMs, args.onCommand, round, args.signal);
         agentCancelled = agentRes.cancelled;
         await recordEvent(record, args, 'agent.completed', 'agent', { exitCode: agentRes.exit, timedOut: agentRes.timedOut, cancelled: agentRes.cancelled, durationMs: agentRes.durationMs, round }, round);
@@ -462,13 +462,13 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
       }
       if (agentCancelled) return await finish('cancelled', 'agent', 1, 'run cancelled', null, packetPath);
 
-      agentProof = await readAgentSelfProof(join(args.repo, '.driftlock', 'self-proof.json'));
+      agentProof = await readAgentSelfProof(join(args.repo, '.inifore', 'self-proof.json'));
       // Agent-driven mode: record the agent-chosen command, but the configured test is authoritative.
       const agentChosenTest = (args.proofMode === 'agent_driven' && agentProof?.testCommand) ? agentProof.testCommand : null;
       if (agentChosenTest && agentChosenTest !== args.test) {
-        args.onCommand?.({ type: 'command.started', command: agentChosenTest, cwd: args.repo, round });
+        await args.onCommand?.({ type: 'command.started', command: agentChosenTest, cwd: args.repo, round });
         const agentTestRun = await runTestCapture(args.repo, agentChosenTest, args.timeoutMs, args.signal);
-        args.onCommand?.({ type: 'command.finished', command: agentChosenTest, cwd: args.repo, round, exitCode: agentTestRun.exit, durationMs: agentTestRun.durationMs, output: tail(agentTestRun.output, 40), timedOut: agentTestRun.timedOut });
+        await args.onCommand?.({ type: 'command.finished', command: agentChosenTest, cwd: args.repo, round, exitCode: agentTestRun.exit, durationMs: agentTestRun.durationMs, output: tail(agentTestRun.output, 40), timedOut: agentTestRun.timedOut });
         if (!args.quiet) console.log(`agent-chosen test exit: ${agentTestRun.exit ?? 'signal'} (not authoritative)`);
         if (agentTestRun.cancelled) return await finish('cancelled', 'agent', 1, 'run cancelled', null, packetPath);
       }
@@ -476,7 +476,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
 
       await moveTo(args.repo, record, 'verifying', 'tests', args, { round, detail: { command: effectiveTest } });
       await recordEvent(record, args, 'verification.started', 'tests', { command: effectiveTest, round }, round);
-      args.onCommand?.({ type: 'command.started', command: effectiveTest, cwd: args.repo, round });
+      await args.onCommand?.({ type: 'command.started', command: effectiveTest, cwd: args.repo, round });
       let testRun: { exit: number | null; output: string; timedOut: boolean; cancelled: boolean };
       if (toolRuntime) {
         toolStage = 'tests';
@@ -492,7 +492,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
         const raw = await runTestCapture(args.repo, effectiveTest, args.timeoutMs, args.signal);
         testRun = { exit: raw.exit, output: raw.output, timedOut: raw.timedOut, cancelled: raw.cancelled };
       }
-      args.onCommand?.({ type: 'command.finished', command: effectiveTest, cwd: args.repo, round, exitCode: testRun.exit, durationMs: 0, output: tail(testRun.output, 40), timedOut: testRun.timedOut });
+      await args.onCommand?.({ type: 'command.finished', command: effectiveTest, cwd: args.repo, round, exitCode: testRun.exit, durationMs: 0, output: tail(testRun.output, 40), timedOut: testRun.timedOut });
       if (!args.quiet) console.log(`tests exit: ${testRun.exit ?? 'signal'}`);
       if (testRun.cancelled) return await finish('cancelled', 'tests', 1, 'run cancelled', null, packetPath);
 
@@ -503,7 +503,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
         const fb = redactSecrets(`${note}\n\nTest output tail:\n${tail(testRun.output)}`);
         const fbPath = join(packetDir, 'feedback.txt');
         await writeFile(fbPath, fb, 'utf8');
-        feedbackPath = join('.driftlock', 'feedback.txt');
+        feedbackPath = join('.inifore', 'feedback.txt');
         await recordEvent(record, args, 'verification.completed', 'tests', { passed: false, note, round }, round);
       } else {
         let gateOutcome: { ok: true; report: ProofReport } | { ok: false; error: string };
@@ -534,7 +534,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
           rounds.push({ round, testExit: testRun.exit, proof: null, note });
           const fbPath = join(packetDir, 'feedback.txt');
           await writeFile(fbPath, note, 'utf8');
-          feedbackPath = join('.driftlock', 'feedback.txt');
+          feedbackPath = join('.inifore', 'feedback.txt');
           await recordEvent(record, args, 'verification.completed', 'gates', { passed: false, note, round }, round);
         } else {
           proof = gateOutcome.report;
@@ -550,7 +550,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
             const fb = redactSecrets(`Gates failed:\n${proof.gates.map((gate) => `${gate.passed ? 'PASS' : 'FAIL'} ${gate.name}: ${gate.detail}`).join('\n')}${hint}`);
             const fbPath = join(packetDir, 'feedback.txt');
             await writeFile(fbPath, fb, 'utf8');
-            feedbackPath = join('.driftlock', 'feedback.txt');
+            feedbackPath = join('.inifore', 'feedback.txt');
           }
         }
       }
@@ -620,7 +620,7 @@ export async function runFix(args: FixArgs, fetcher: Fetcher = httpFetcher): Pro
   } catch (error) {
     const reason = messageOf(error);
     try { return await finish('failed', record.stage, 2, reason, null, record.packetPath); } catch {
-      return { code: 2, report: null, packetPath: record.packetPath, reason, runId, runDir: join(args.repo, '.driftlock', 'runs', runId) };
+      return { code: 2, report: null, packetPath: record.packetPath, reason, runId, runDir: join(args.repo, '.inifore', 'runs', runId) };
     }
   }
 }

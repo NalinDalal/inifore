@@ -1,9 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Database, DriftRow, InvestigationRow, RemediationRow, RepoRow } from '../db.ts';
+import type { Database, DriftRow, RemediationRow, RepoRow } from '../db.ts';
 import type { WebConfig } from '../config.ts';
-import { newId, nowIso } from '../db.ts';
+import {
+  beginRemediation,
+  completeRemediation,
+  failRemediation,
+  getInvestigationForDrift,
+  nowIso,
+  setRemediationRunContext,
+} from '../db.ts';
 import { createHash } from 'node:crypto';
 import { runFix } from '../../agent/fixRun.ts';
 import type { FixArgs } from '../../agent/fixRun.ts';
@@ -60,36 +67,11 @@ export function baselineForEvent(
   };
 }
 
-function getInvestigation(db: Database, driftId: string): InvestigationRow | null {
-  const row = db.prepare('SELECT * FROM investigations WHERE drift_id = ?').get(driftId);
-  if (!row) return null;
-  return {
-    id: String(row.id),
-    drift_id: String(row.drift_id),
-    repo_id: String(row.repo_id),
-    user_id: String(row.user_id),
-    status: row.status === 'running' || row.status === 'succeeded' || row.status === 'needs_review' || row.status === 'failed' ? row.status : 'queued',
-    classification: row.classification === 'not_affected' || row.classification === 'potentially_affected' || row.classification === 'affected' ? row.classification : null,
-    confidence: row.confidence === 'high' || row.confidence === 'medium' || row.confidence === 'low' ? row.confidence : null,
-    summary: row.summary === null ? null : String(row.summary),
-    impacted_files: String(row.impacted_files),
-    decision: row.decision === null ? null : String(row.decision),
-    packet_path: row.packet_path === null ? null : String(row.packet_path),
-    log_path: row.log_path === null ? null : String(row.log_path),
-    run_meta: row.run_meta === null ? null : String(row.run_meta),
-    verified_locations: String(row.verified_locations),
-    error: row.error === null ? null : String(row.error),
-    started_at: row.started_at === null ? null : String(row.started_at),
-    finished_at: row.finished_at === null ? null : String(row.finished_at),
-    created_at: String(row.created_at),
-  };
-}
-
 export async function remediateDrift(
   deps: RemediateDeps,
   drift: DriftRow,
   repo: RepoRow,
-  report: (progress: number, message: string) => void,
+  report: (progress: number, message: string) => void | Promise<void>,
 ): Promise<RemediateResult> {
   const { db, config } = deps;
   const ai = deps.ai ?? null;
@@ -102,14 +84,14 @@ export async function remediateDrift(
   }
   const event = parseChangeEvent(drift.payload);
   if (!event) throw new Error('stored drift event is malformed');
-  const investigation = getInvestigation(db, drift.id);
+  const investigation = await getInvestigationForDrift(db, drift.id);
   if (!investigation) throw new Error('investigation has not run');
   if (investigation.classification !== 'affected') {
     throw new Error(`refusing remediation: classification is ${investigation.classification ?? 'unknown'}`);
   }
   const before = event.before;
   if (!before) throw new Error('event has no before snapshot; compliance baseline is unavailable');
-  const body = evidenceBody(db, repo.id, event.sourceId, before.hash);
+  const body = await evidenceBody(db, repo.id, event.sourceId, before.hash);
   if (!body) throw new Error('the pre-change evidence body is missing; cannot establish a baseline for proof');
   const impacts = parseImpacts(drift.impacts);
   const decision = parseJsonRecord(investigation.decision);
@@ -125,22 +107,14 @@ export async function remediateDrift(
     throw new Error('no impacted call sites were matched and investigation produced no localized files; refusing speculative remediation');
   }
 
-  const existing = db.prepare('SELECT * FROM remediations WHERE drift_id = ?').get(drift.id);
-  const remediationId = existing ? String(existing.id) : newId('rem');
-  if (existing) {
-    db.prepare(`
-      UPDATE remediations SET status = 'running', error = NULL, started_at = ?, finished_at = NULL,
-        report = NULL, diff = NULL, changed_files = '[]'
-      WHERE id = ?
-    `).run(nowIso(), remediationId);
-  } else {
-    db.prepare(`
-      INSERT INTO remediations (id, drift_id, investigation_id, repo_id, user_id, status, changed_files, created_at, started_at)
-      VALUES (?, ?, ?, ?, ?, 'running', '[]', ?, ?)
-    `).run(remediationId, drift.id, investigation.id, repo.id, repo.user_id, nowIso(), nowIso());
-  }
+  const { id: remediationId } = await beginRemediation(db, {
+    driftId: drift.id,
+    investigationId: investigation.id,
+    repoId: repo.id,
+    userId: repo.user_id,
+  });
 
-  report(10, 'preparing a server-side workspace');
+  await report(10, 'preparing a server-side workspace');
   const { workspace, dirty } = await resetWorkspaceForRemediation(db, config, repo);
   if (dirty.length > 0) {
     const preview = dirty.slice(0, 5).join('; ');
@@ -189,13 +163,15 @@ export async function remediateDrift(
       : (useModel && modelName ? { model: { adapter: new OpenAIModelAdapter(), model: modelName } } : {})),
   };
 
-  report(25, 'agent is preparing the fix');
+  await report(25, 'agent is preparing the fix');
   const started = Date.now();
   const runId = remediationId + ':' + String(started);
   let seq = 0;
-  const ev = (eventType: string, actor: 'driftlock'|'agent'|'proof'|'github'|'system', status: string, metadata: Record<string, unknown> = {}, extra: Partial<{command:string;exitCode:number|null;durationMs:number|null;filePaths:string[]}> = {}) => {
+  const ev = async (eventType: string, actor: 'inifore'|'agent'|'proof'|'github'|'system', status: string, metadata: Record<string, unknown> = {}, extra: Partial<{command:string;exitCode:number|null;durationMs:number|null;filePaths:string[]}> = {}): Promise<void> => {
     seq += 1;
-    try { appendRemediationEvent(db, { remediationId, runId, seq, eventType, actor, status, metadata, command: extra.command ?? null, exitCode: extra.exitCode ?? null, durationMs: extra.durationMs ?? null, filePaths: extra.filePaths ?? [] }); } catch { /* never fail remediation on log write */ }
+    try {
+      await appendRemediationEvent(db, { remediationId, runId, seq, eventType, actor, status, metadata, command: extra.command ?? null, exitCode: extra.exitCode ?? null, durationMs: extra.durationMs ?? null, filePaths: extra.filePaths ?? [] });
+    } catch { /* never fail remediation on log write */ }
   };
   const agentLabel = ai ? `hosted:${ai.mode}:${ai.provider}:${ai.model}` : agentCmd;
   const runMeta: Record<string, unknown> = {
@@ -209,15 +185,15 @@ export async function remediateDrift(
     maxRounds,
   };
   // persist agent identity before run
-  db.prepare(`UPDATE remediations SET agent_cmd = ?, run_meta = ? WHERE id = ?`).run(agentLabel, JSON.stringify(runMeta), remediationId);
-  ev('run.started', 'driftlock', 'running', { agentCmd: agentLabel, testCmd: config.testCmd, base });
-  ev('workspace.prepared', 'driftlock', 'ok', { workspace });
-  ev('agent.invoked', 'agent', 'running', { agentCmd: agentLabel, maxRounds, timeoutMs });
-  args.onCommand = (cmdEv) => {
+  await setRemediationRunContext(db, remediationId, agentLabel, JSON.stringify(runMeta));
+  await ev('run.started', 'inifore', 'running', { agentCmd: agentLabel, testCmd: config.testCmd, base });
+  await ev('workspace.prepared', 'inifore', 'ok', { workspace });
+  await ev('agent.invoked', 'agent', 'running', { agentCmd: agentLabel, maxRounds, timeoutMs });
+  args.onCommand = async (cmdEv) => {
     if (cmdEv.type === 'command.started') {
-      ev('command.started', 'agent', 'running', { command: cmdEv.command, round: cmdEv.round ?? null }, { command: cmdEv.command });
+      await ev('command.started', 'agent', 'running', { command: cmdEv.command, round: cmdEv.round ?? null }, { command: cmdEv.command });
     } else {
-      ev('command.finished', 'agent', cmdEv.exitCode === 0 ? 'ok' : 'error', {
+      await ev('command.finished', 'agent', cmdEv.exitCode === 0 ? 'ok' : 'error', {
         command: cmdEv.command,
         round: cmdEv.round ?? null,
         exitCode: cmdEv.exitCode ?? null,
@@ -232,17 +208,16 @@ export async function remediateDrift(
   runMeta.exitCode = result.code;
   runMeta.reason = result.reason || null;
   runMeta.packetPath = result.packetPath;
-  ev('agent.finished', 'agent', result.code === 0 ? 'ok' : 'error', { exitCode: result.code, reason: result.reason || null }, { exitCode: result.code, durationMs: Date.now() - started });
+  await ev('agent.finished', 'agent', result.code === 0 ? 'ok' : 'error', { exitCode: result.code, reason: result.reason || null }, { exitCode: result.code, durationMs: Date.now() - started });
 
   if (!result.report) {
     const why = result.reason.length > 0 ? `: ${result.reason}` : '';
     const msg = `remediation did not produce a verifiable report (exit ${result.code})${why}`;
-    ev('run.failed', 'driftlock', 'failed', { reason: msg, exitCode: result.code });
-    db.prepare(`UPDATE remediations SET status = 'failed', error = ?, run_meta = ?, finished_at = ? WHERE id = ?`)
-      .run(msg, JSON.stringify(runMeta), nowIso(), remediationId);
+    await ev('run.failed', 'inifore', 'failed', { reason: msg, exitCode: result.code });
+    await failRemediation(db, remediationId, msg, JSON.stringify(runMeta), nowIso());
     throw new Error(msg);
   }
-  // Scope integrity: flag changes outside impacted/test/.driftlock files.
+  // Scope integrity: flag changes outside impacted/test/.inifore files.
   const normalize = (file: string): string => file.replace(/^\.\//, '').replace(/:\d+$/, '');
   const allowed = new Set([
     ...impacts.map((i) => normalize(i.contract.file)),
@@ -250,7 +225,7 @@ export async function remediateDrift(
   ]);
   const outOfScope = result.report.changedFiles.filter((f) => {
     const n = normalize(f);
-    if (n.startsWith('.driftlock/')) return false;
+    if (n.startsWith('.inifore/')) return false;
     if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(n) || /_test\.\w+$/.test(n) || n.includes('__tests__/') || n.includes('/test/') || n.startsWith('test/')) return false;
     return allowed.size > 0 ? !allowed.has(n) : false;
   });
@@ -265,8 +240,8 @@ export async function remediateDrift(
   }
   runMeta.changedFiles = result.report.changedFiles;
 
-  report(85, 'capturing the proposed diff');
-  const changed = result.report.changedFiles.filter((file) => !file.startsWith('.driftlock/'));
+  await report(85, 'capturing the proposed diff');
+  const changed = result.report.changedFiles.filter((file) => !file.startsWith('.inifore/'));
   const patch = await capturePatch(workspace, changed);
   const patchDigest = createHash('sha256').update(patch).digest('hex');
   // manifest covers base commit + changed files + per-file content hashes + patch
@@ -289,13 +264,17 @@ export async function remediateDrift(
   // If proof passes, mark as proven; if fails, mark as not_proven
   const proofGateStatus: RemediationRow['status'] = result.report.proven ? 'proven' : 'not_proven';
   const gates = (result.report.proof?.gates ?? []).map((g:any)=>({name:g.name,passed:g.passed}));
-  ev('proof.completed', 'proof', proofGateStatus, { proven: result.report.proven, needsHumanReview: result.report.needsHumanReview === true, stopReason: result.report.stopReason, gates, changedFiles: changed, outOfScope, patchDigest }, { filePaths: changed });
-  ev('run.finished', 'driftlock', proofGateStatus, { proven: result.report.proven, needsHumanReview: result.report.needsHumanReview === true, stopReason: result.report.stopReason, patchDigest });
+  await ev('proof.completed', 'proof', proofGateStatus, { proven: result.report.proven, needsHumanReview: result.report.needsHumanReview === true, stopReason: result.report.stopReason, gates, changedFiles: changed, outOfScope, patchDigest }, { filePaths: changed });
+  await ev('run.finished', 'inifore', proofGateStatus, { proven: result.report.proven, needsHumanReview: result.report.needsHumanReview === true, stopReason: result.report.stopReason, patchDigest });
 
-  db.prepare(`
-    UPDATE remediations SET status = ?, report = ?, diff = ?, changed_files = ?, run_meta = ?, finished_at = ?
-    WHERE id = ?
-  `).run(proofGateStatus, JSON.stringify(result.report), patch, JSON.stringify(changed), JSON.stringify(runMeta), nowIso(), remediationId);
+  await completeRemediation(db, remediationId, {
+    status: proofGateStatus,
+    report: JSON.stringify(result.report),
+    diff: patch,
+    changedFiles: JSON.stringify(changed),
+    runMeta: JSON.stringify(runMeta),
+    finishedAt: nowIso(),
+  });
 
   return {
     remediationId,

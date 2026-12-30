@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
-const KEY_SALT = 'driftlock/web/token-encryption/v1';
+const KEY_SALT = 'inifore/web/token-encryption/v1';
 
 export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString('base64url');

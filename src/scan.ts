@@ -160,5 +160,5 @@ function countByPattern(findings: readonly Finding[]): Record<string, number> {
 
 /** Default output location, kept out of git. */
 export function defaultOutDir(root: string): string {
-  return join(root, '.driftlock');
+  return join(root, '.inifore');
 }

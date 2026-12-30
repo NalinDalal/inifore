@@ -1,9 +1,9 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import type { Database } from './pg.ts';
 
-export type Database = DatabaseSync;
+export type { Database } from './pg.ts';
+export { openDatabase } from './pg.ts';
 
 export interface UserRow {
   id: string;
@@ -41,7 +41,7 @@ export interface RepoRow {
   full_name: string;
   workspace: string;
   default_branch: string | null;
-  monitoring: number;
+  monitoring: boolean;
   created_at: string;
   removed_at: string | null;
   last_synced_at: string | null;
@@ -118,6 +118,8 @@ export interface RemediationRow {
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
+  agent_cmd: string | null;
+  run_meta: string | null;
 }
 
 export interface PullRequestRow {
@@ -156,303 +158,6 @@ export interface JobRow {
   heartbeat_at: string | null;
 }
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS users (
-  id TEXT PRIMARY KEY,
-  login TEXT NOT NULL UNIQUE,
-  name TEXT,
-  email TEXT,
-  avatar_url TEXT,
-  github_id TEXT UNIQUE,
-  oauth_token TEXT,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
-
-CREATE TABLE IF NOT EXISTS installations (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  installation_id INTEGER NOT NULL,
-  account_login TEXT NOT NULL,
-  account_type TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  revoked_at TEXT,
-  UNIQUE(user_id, installation_id)
-);
-
-CREATE TABLE IF NOT EXISTS repos (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  installation_id TEXT REFERENCES installations(id) ON DELETE SET NULL,
-  source TEXT NOT NULL,
-  owner TEXT NOT NULL,
-  name TEXT NOT NULL,
-  full_name TEXT NOT NULL,
-  workspace TEXT NOT NULL,
-  default_branch TEXT,
-  monitoring INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL,
-  removed_at TEXT,
-  last_synced_at TEXT,
-  last_sync_status TEXT,
-  last_sync_error TEXT,
-  test_cmd TEXT,
-  agent_cmd TEXT,
-  agent_provider TEXT,
-  agent_model TEXT,
-  agent_timeout_ms INTEGER,
-  max_rounds INTEGER,
-  provider_override TEXT,
-  UNIQUE(user_id, full_name)
-);
-CREATE INDEX IF NOT EXISTS repos_user ON repos(user_id);
-
-CREATE TABLE IF NOT EXISTS repo_sources (
-  id TEXT PRIMARY KEY,
-  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  label TEXT NOT NULL,
-  url TEXT NOT NULL,
-  origin TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  UNIQUE(repo_id, url)
-);
-CREATE INDEX IF NOT EXISTS repo_sources_repo ON repo_sources(repo_id);
-
-CREATE TABLE IF NOT EXISTS repo_kv (
-  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-  key TEXT NOT NULL,
-  value TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  PRIMARY KEY (repo_id, key)
-);
-
-CREATE TABLE IF NOT EXISTS evidence (
-  id TEXT PRIMARY KEY,
-  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-  source_id TEXT NOT NULL,
-  provider TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  hash TEXT NOT NULL,
-  fetched_at TEXT NOT NULL,
-  url TEXT NOT NULL,
-  body TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS evidence_repo ON evidence(repo_id, source_id);
-
-CREATE TABLE IF NOT EXISTS drift_events (
-  id TEXT PRIMARY KEY,
-  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL,
-  event_key TEXT NOT NULL,
-  source_id TEXT NOT NULL,
-  source_kind TEXT NOT NULL,
-  summary TEXT NOT NULL,
-  severity TEXT NOT NULL,
-  detected_at TEXT NOT NULL,
-  payload TEXT NOT NULL,
-  impacts TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  UNIQUE(repo_id, event_key)
-);
-CREATE INDEX IF NOT EXISTS drift_user ON drift_events(user_id, detected_at DESC);
-
-CREATE TABLE IF NOT EXISTS investigations (
-  id TEXT PRIMARY KEY,
-  drift_id TEXT NOT NULL UNIQUE REFERENCES drift_events(id) ON DELETE CASCADE,
-  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  status TEXT NOT NULL,
-  classification TEXT,
-  confidence TEXT,
-  summary TEXT,
-  impacted_files TEXT NOT NULL DEFAULT '[]',
-  decision TEXT,
-  packet_path TEXT,
-  log_path TEXT,
-  run_meta TEXT,
-  verified_locations TEXT NOT NULL DEFAULT '[]',
-  error TEXT,
-  started_at TEXT,
-  finished_at TEXT,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS investigations_user ON investigations(user_id);
-
-CREATE TABLE IF NOT EXISTS remediations (
-  id TEXT PRIMARY KEY,
-  drift_id TEXT NOT NULL UNIQUE REFERENCES drift_events(id) ON DELETE CASCADE,
-  investigation_id TEXT NOT NULL REFERENCES investigations(id) ON DELETE CASCADE,
-  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  status TEXT NOT NULL,
-  report TEXT,
-  diff TEXT,
-  changed_files TEXT NOT NULL DEFAULT '[]',
-  error TEXT,
-  started_at TEXT,
-  finished_at TEXT,
-  created_at TEXT NOT NULL,
-  agent_cmd TEXT,
-  run_meta TEXT
-);
-
-CREATE TABLE IF NOT EXISTS pull_requests (
-  id TEXT PRIMARY KEY,
-  remediation_id TEXT NOT NULL UNIQUE REFERENCES remediations(id) ON DELETE CASCADE,
-  repo_id TEXT NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  status TEXT NOT NULL,
-  url TEXT,
-  number INTEGER,
-  branch TEXT,
-  title TEXT,
-  state TEXT,
-  error TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS jobs (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  type TEXT NOT NULL,
-  status TEXT NOT NULL,
-  progress INTEGER NOT NULL DEFAULT 0,
-  message TEXT NOT NULL DEFAULT '',
-  payload TEXT NOT NULL,
-  result TEXT,
-  error TEXT,
-  attempt INTEGER NOT NULL DEFAULT 0,
-  max_attempts INTEGER NOT NULL DEFAULT 2,
-  dedupe_key TEXT,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  started_at TEXT,
-  finished_at TEXT,
-  heartbeat_at TEXT
-);
-CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status, created_at);
-CREATE INDEX IF NOT EXISTS jobs_dedupe ON jobs(dedupe_key, status);
-
-CREATE TABLE IF NOT EXISTS user_settings (
-  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  agent_cmd TEXT,
-  updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS webhook_events (
-  id TEXT PRIMARY KEY,
-  delivery TEXT UNIQUE,
-  event TEXT NOT NULL,
-  action TEXT,
-  received_at TEXT NOT NULL
-);
-
--- Hosted AI credentials: workspace-scoped (user_id), optionally narrowed to a repo.
--- api_key stores AES-256-GCM ciphertext only; never plaintext.
-CREATE TABLE IF NOT EXISTS ai_credentials (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  repo_id TEXT REFERENCES repos(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL,
-  model TEXT NOT NULL,
-  base_url TEXT,
-  api_key TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  last_tested_at TEXT,
-  last_test_status TEXT
-);
-CREATE INDEX IF NOT EXISTS ai_credentials_user ON ai_credentials(user_id, repo_id);
-
-CREATE TABLE IF NOT EXISTS workspace_ai_settings (
-  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  mode TEXT NOT NULL,
-  managed_model TEXT,
-  updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS ai_usage (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  repo_id TEXT REFERENCES repos(id) ON DELETE SET NULL,
-  drift_id TEXT,
-  stage TEXT NOT NULL,
-  mode TEXT NOT NULL,
-  provider TEXT NOT NULL,
-  model TEXT NOT NULL,
-  input_tokens INTEGER NOT NULL DEFAULT 0,
-  output_tokens INTEGER NOT NULL DEFAULT 0,
-  total_tokens INTEGER NOT NULL DEFAULT 0,
-  estimated_cost_usd REAL NOT NULL DEFAULT 0,
-  status TEXT NOT NULL,
-  error_code TEXT,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS ai_usage_user_day ON ai_usage(user_id, created_at);
-
--- DriftLock API keys are NOT LLM credentials. Only the SHA-256 hash is stored.
-CREATE TABLE IF NOT EXISTS api_keys (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  prefix TEXT NOT NULL,
-  key_hash TEXT NOT NULL UNIQUE,
-  scopes TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  last_used_at TEXT,
-  expires_at TEXT,
-  revoked_at TEXT
-);
-CREATE INDEX IF NOT EXISTS api_keys_user ON api_keys(user_id, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS audit_events (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  actor TEXT NOT NULL,
-  action TEXT NOT NULL,
-  target_type TEXT NOT NULL,
-  target_id TEXT,
-  metadata TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS audit_events_user ON audit_events(user_id, created_at DESC);
-`;
-
-export function openDatabase(path: string): Database {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  db.exec('PRAGMA foreign_keys = ON');
-  db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA busy_timeout = 5000');
-  db.exec(SCHEMA);
-  // forward migrations (safe, additive)
-  ensureColumn(db, 'investigations', 'failure_category', 'failure_category TEXT');
-  ensureColumn(db, 'investigations', 'failure_stage', 'failure_stage TEXT');
-  ensureColumn(db, 'remediations', 'failure_category', 'failure_category TEXT');
-  ensureColumn(db, 'remediations', 'failure_stage', 'failure_stage TEXT');
-  ensureColumn(db, 'remediations', 'agent_cmd', 'agent_cmd TEXT');
-  ensureColumn(db, 'remediations', 'run_meta', 'run_meta TEXT');
-  ensureColumn(db, 'repos', 'test_cmd', 'test_cmd TEXT');
-  ensureColumn(db, 'repos', 'agent_cmd', 'agent_cmd TEXT');
-  ensureColumn(db, 'repos', 'agent_provider', 'agent_provider TEXT');
-  ensureColumn(db, 'repos', 'agent_model', 'agent_model TEXT');
-  ensureColumn(db, 'repos', 'agent_timeout_ms', 'agent_timeout_ms INTEGER');
-  ensureColumn(db, 'repos', 'max_rounds', 'max_rounds INTEGER');
-  ensureColumn(db, 'repos', 'provider_override', 'provider_override TEXT');
-  return db;
-}
-
 export function newId(prefix: string): string {
   return `${prefix}_${randomBytes(9).toString('base64url').toLowerCase()}`;
 }
@@ -461,74 +166,648 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-export function withTransaction<T>(db: Database, fn: () => T): T {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const value = fn();
-    db.exec('COMMIT');
-    return value;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
-}
-
-export function ensureColumn(
-  db: Database,
-  table: string,
-  column: string,
-  definition: string
-): void {
-  try {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-  } catch (e) {
-    // Column may already exist; ignore if it does
-  }
-}
-
-export function getRepoForUser(db: Database, userId: string, repoId: string): RepoRow | null {
-  const row = db.prepare('SELECT * FROM repos WHERE id = ? AND user_id = ? AND removed_at IS NULL').get(repoId, userId);
+export async function getRepoForUser(db: Database, userId: string, repoId: string): Promise<RepoRow | null> {
+  const row = await db.get('SELECT * FROM repos WHERE id = $1 AND user_id = $2 AND removed_at IS NULL', [repoId, userId]);
   return row ? toRepo(row) : null;
 }
 
-export function getDriftForUser(db: Database, userId: string, driftId: string): DriftRow | null {
-  const row = db.prepare('SELECT * FROM drift_events WHERE id = ? AND user_id = ?').get(driftId, userId);
+export async function getDriftForUser(db: Database, userId: string, driftId: string): Promise<DriftRow | null> {
+  const row = await db.get('SELECT * FROM drift_events WHERE id = $1 AND user_id = $2', [driftId, userId]);
   return row ? toDrift(row) : null;
 }
 
-export function listRepos(db: Database, userId: string): RepoRow[] {
-  return db.prepare("SELECT * FROM repos WHERE user_id = ? AND removed_at IS NULL ORDER BY created_at DESC").all(userId).map(toRepo);
+export async function listRepos(db: Database, userId: string): Promise<RepoRow[]> {
+  const rows = await db.all('SELECT * FROM repos WHERE user_id = $1 AND removed_at IS NULL ORDER BY created_at DESC', [userId]);
+  return rows.map(toRepo);
 }
 
-export function listRepoSources(db: Database, repoId: string): RepoSourceRow[] {
-  return db.prepare('SELECT * FROM repo_sources WHERE repo_id = ? ORDER BY provider, kind, label').all(repoId).map(toSource);
+export async function listRepoSources(db: Database, repoId: string): Promise<RepoSourceRow[]> {
+  const rows = await db.all('SELECT * FROM repo_sources WHERE repo_id = $1 ORDER BY provider, kind, label', [repoId]);
+  return rows.map(toSource);
 }
 
-export function getInvestigationForDrift(db: Database, driftId: string): InvestigationRow | null {
-  const row = db.prepare('SELECT * FROM investigations WHERE drift_id = ?').get(driftId);
+export async function listRepoSourcesForSync(db: Database, repoId: string): Promise<RepoSourceRow[]> {
+  const rows = await db.all('SELECT * FROM repo_sources WHERE repo_id = $1 ORDER BY provider, kind', [repoId]);
+  return rows.map(toSource);
+}
+
+export interface RepoSourceWrite {
+  id: string;
+  provider: string;
+  kind: RepoSourceRow['kind'];
+  label: string;
+  url: string;
+  origin: RepoSourceRow['origin'];
+  created_at?: string;
+}
+
+export async function insertRepoSource(db: Database, repoId: string, source: RepoSourceWrite): Promise<boolean> {
+  const result = await db.run(
+    `INSERT INTO repo_sources (id, repo_id, provider, kind, label, url, origin, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      source.id,
+      repoId,
+      source.provider,
+      source.kind,
+      source.label,
+      source.url,
+      source.origin,
+      source.created_at ?? nowIso(),
+    ],
+  );
+  return result.changes > 0;
+}
+
+export async function upsertRepoSource(
+  db: Database,
+  repoId: string,
+  source: Pick<RepoSourceWrite, 'id' | 'provider' | 'kind' | 'label' | 'url'>,
+): Promise<void> {
+  await db.run(
+    `INSERT INTO repo_sources (id, repo_id, provider, kind, label, url, origin, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, 'custom', $7)
+     ON CONFLICT (repo_id, url) DO UPDATE SET provider = EXCLUDED.provider, kind = EXCLUDED.kind, label = EXCLUDED.label`,
+    [source.id, repoId, source.provider, source.kind, source.label, source.url, nowIso()],
+  );
+}
+
+export async function deleteRepoSource(db: Database, repoId: string, sourceId: string): Promise<boolean> {
+  const result = await db.run('DELETE FROM repo_sources WHERE id = $1 AND repo_id = $2', [sourceId, repoId]);
+  return result.changes > 0;
+}
+
+export async function setRepoMonitoring(db: Database, userId: string, repoId: string, monitoring: boolean): Promise<void> {
+  await db.run('UPDATE repos SET monitoring = $1 WHERE id = $2 AND user_id = $3', [monitoring, repoId, userId]);
+}
+
+export async function removeRepoForUser(db: Database, userId: string, repoId: string): Promise<void> {
+  await db.run('UPDATE repos SET removed_at = $1 WHERE id = $2 AND user_id = $3', [nowIso(), repoId, userId]);
+}
+
+export interface RepoSettingsUpdate {
+  test_cmd: string | null;
+  agent_cmd: string | null;
+  agent_provider: string | null;
+  agent_model: string | null;
+  agent_timeout_ms: number | null;
+  max_rounds: number | null;
+  provider_override: string | null;
+}
+
+export async function updateRepoSettings(
+  db: Database,
+  userId: string,
+  repoId: string,
+  settings: RepoSettingsUpdate,
+): Promise<void> {
+  await db.run(
+    `UPDATE repos SET test_cmd = $1, agent_cmd = $2, agent_provider = $3, agent_model = $4,
+       agent_timeout_ms = $5, max_rounds = $6, provider_override = $7
+     WHERE id = $8 AND user_id = $9`,
+    [
+      settings.test_cmd,
+      settings.agent_cmd,
+      settings.agent_provider,
+      settings.agent_model,
+      settings.agent_timeout_ms,
+      settings.max_rounds,
+      settings.provider_override,
+      repoId,
+      userId,
+    ],
+  );
+}
+
+export async function recordRepoSyncResult(
+  db: Database,
+  repoId: string,
+  syncedAt: string,
+  status: string,
+  error: string | null,
+): Promise<void> {
+  await db.run(
+    'UPDATE repos SET last_synced_at = $1, last_sync_status = $2, last_sync_error = $3 WHERE id = $4',
+    [syncedAt, status, error, repoId],
+  );
+}
+
+export async function getInvestigationForDrift(db: Database, driftId: string): Promise<InvestigationRow | null> {
+  const row = await db.get('SELECT * FROM investigations WHERE drift_id = $1', [driftId]);
   return row ? toInvestigation(row) : null;
 }
 
-export function getRemediationForDrift(db: Database, driftId: string): RemediationRow | null {
-  const row = db.prepare('SELECT * FROM remediations WHERE drift_id = ?').get(driftId);
+export async function getInvestigationForDriftForUser(
+  db: Database,
+  driftId: string,
+  userId: string,
+): Promise<InvestigationRow | null> {
+  const row = await db.get('SELECT * FROM investigations WHERE drift_id = $1 AND user_id = $2', [driftId, userId]);
+  return row ? toInvestigation(row) : null;
+}
+
+export interface BeginInvestigationInput {
+  driftId: string;
+  repoId: string;
+  userId: string;
+  startedAt?: string;
+}
+
+export interface InvestigationCompletionInput {
+  status: InvestigationRow['status'];
+  classification: InvestigationRow['classification'];
+  confidence: InvestigationRow['confidence'];
+  summary: string | null;
+  impactedFiles: string;
+  decision: string | null;
+  packetPath: string | null;
+  logPath: string | null;
+  runMeta: string | null;
+  verifiedLocations: string;
+  error: string | null;
+  finishedAt: string;
+}
+
+export async function beginInvestigation(
+  db: Database,
+  input: BeginInvestigationInput,
+): Promise<{ id: string; createdAt: string }> {
+  const existing = await db.get('SELECT * FROM investigations WHERE drift_id = $1', [input.driftId]);
+  const id = existing ? String(existing.id) : newId('inv');
+  const now = input.startedAt ?? nowIso();
+  const createdAt = existing ? String(existing.created_at) : now;
+  if (existing) {
+    await db.run(
+      `UPDATE investigations SET status = 'running', error = NULL, started_at = $1, finished_at = NULL,
+        decision = NULL, classification = NULL, confidence = NULL, summary = NULL,
+        impacted_files = '[]'::jsonb, verified_locations = '[]'::jsonb
+       WHERE id = $2`,
+      [now, id],
+    );
+  } else {
+    await db.run(
+      `INSERT INTO investigations (id, drift_id, repo_id, user_id, status, impacted_files, verified_locations, created_at, started_at)
+       VALUES ($1, $2, $3, $4, 'running', '[]'::jsonb, '[]'::jsonb, $5, $6)`,
+      [id, input.driftId, input.repoId, input.userId, createdAt, now],
+    );
+  }
+  return { id, createdAt };
+}
+
+export async function finishInvestigation(
+  db: Database,
+  investigationId: string,
+  input: InvestigationCompletionInput,
+): Promise<void> {
+  await db.run(
+    `UPDATE investigations SET status = $1, classification = $2, confidence = $3, summary = $4,
+      impacted_files = $5, decision = $6, packet_path = $7, log_path = $8, run_meta = $9,
+      verified_locations = $10, error = $11, finished_at = $12
+     WHERE id = $13`,
+    [
+      input.status,
+      input.classification,
+      input.confidence,
+      input.summary,
+      input.impactedFiles,
+      input.decision,
+      input.packetPath,
+      input.logPath,
+      input.runMeta,
+      input.verifiedLocations,
+      input.error,
+      input.finishedAt,
+      investigationId,
+    ],
+  );
+}
+
+export async function markInvestigationFailed(
+  db: Database,
+  driftId: string,
+  message: string,
+  finishedAt = nowIso(),
+): Promise<void> {
+  await db.run(
+    `UPDATE investigations SET status = 'failed', error = $1, finished_at = $2
+     WHERE drift_id = $3 AND status = 'running'`,
+    [message, finishedAt, driftId],
+  );
+}
+
+export interface BeginRemediationInput {
+  driftId: string;
+  investigationId: string;
+  repoId: string;
+  userId: string;
+  startedAt?: string;
+  agentCmd?: string | null;
+  runMeta?: string | null;
+}
+
+export async function beginRemediation(
+  db: Database,
+  input: BeginRemediationInput,
+): Promise<{ id: string; created: boolean }> {
+  const existing = await db.get('SELECT id FROM remediations WHERE drift_id = $1', [input.driftId]);
+  const id = existing ? String(existing.id) : newId('rem');
+  const now = input.startedAt ?? nowIso();
+  const includeRunContext = input.agentCmd !== undefined || input.runMeta !== undefined;
+  if (existing) {
+    if (includeRunContext) {
+      await db.run(
+        `UPDATE remediations SET status = 'running', error = NULL, started_at = $1, finished_at = NULL,
+          report = NULL, diff = NULL, changed_files = '[]'::jsonb, agent_cmd = $2, run_meta = $3
+         WHERE id = $4`,
+        [now, input.agentCmd ?? null, input.runMeta ?? null, id],
+      );
+    } else {
+      await db.run(
+        `UPDATE remediations SET status = 'running', error = NULL, started_at = $1, finished_at = NULL,
+          report = NULL, diff = NULL, changed_files = '[]'::jsonb
+         WHERE id = $2`,
+        [now, id],
+      );
+    }
+  } else if (includeRunContext) {
+    await db.run(
+      `INSERT INTO remediations (id, drift_id, investigation_id, repo_id, user_id, status, changed_files, created_at, started_at, agent_cmd, run_meta)
+       VALUES ($1, $2, $3, $4, $5, 'running', '[]'::jsonb, $6, $7, $8, $9)`,
+      [
+        id,
+        input.driftId,
+        input.investigationId,
+        input.repoId,
+        input.userId,
+        now,
+        now,
+        input.agentCmd ?? null,
+        input.runMeta ?? null,
+      ],
+    );
+  } else {
+    await db.run(
+      `INSERT INTO remediations (id, drift_id, investigation_id, repo_id, user_id, status, changed_files, created_at, started_at)
+       VALUES ($1, $2, $3, $4, $5, 'running', '[]'::jsonb, $6, $7)`,
+      [id, input.driftId, input.investigationId, input.repoId, input.userId, now, now],
+    );
+  }
+  return { id, created: !existing };
+}
+
+export async function setRemediationRunContext(
+  db: Database,
+  remediationId: string,
+  agentCmd: string | null,
+  runMeta: string,
+): Promise<void> {
+  await db.run('UPDATE remediations SET agent_cmd = $1, run_meta = $2 WHERE id = $3', [agentCmd, runMeta, remediationId]);
+}
+
+export async function failRemediation(
+  db: Database,
+  remediationId: string,
+  error: string,
+  runMeta: string,
+  finishedAt: string,
+): Promise<void> {
+  await db.run(
+    'UPDATE remediations SET status = $1, error = $2, run_meta = $3, finished_at = $4 WHERE id = $5',
+    ['failed', error, runMeta, finishedAt, remediationId],
+  );
+}
+
+export async function completeRemediation(
+  db: Database,
+  remediationId: string,
+  input: {
+    status: RemediationRow['status'];
+    report: string;
+    diff: string;
+    changedFiles: string;
+    runMeta: string;
+    finishedAt: string;
+  },
+): Promise<void> {
+  await db.run(
+    `UPDATE remediations SET status = $1, report = $2, diff = $3, changed_files = $4, run_meta = $5, finished_at = $6
+     WHERE id = $7`,
+    [input.status, input.report, input.diff, input.changedFiles, input.runMeta, input.finishedAt, remediationId],
+  );
+}
+
+export async function updateRemediationFromRunner(
+  db: Database,
+  remediationId: string,
+  input: {
+    status: RemediationRow['status'];
+    report: string | null;
+    diff: string | null;
+    changedFiles: string;
+    error: string | null;
+    runMeta: string;
+    finishedAt: string;
+  },
+): Promise<void> {
+  await db.run(
+    `UPDATE remediations SET status = $1, report = $2, diff = $3, changed_files = $4, error = $5,
+      run_meta = $6, finished_at = $7
+     WHERE id = $8`,
+    [
+      input.status,
+      input.report,
+      input.diff,
+      input.changedFiles,
+      input.error,
+      input.runMeta,
+      input.finishedAt,
+      remediationId,
+    ],
+  );
+}
+
+export async function markRemediationVerifying(
+  db: Database,
+  remediationId: string,
+  runMeta: string,
+): Promise<void> {
+  await db.run("UPDATE remediations SET status = 'verifying', run_meta = $1 WHERE id = $2", [runMeta, remediationId]);
+}
+
+export async function markRemediationNotProven(
+  db: Database,
+  remediationId: string,
+  error: string,
+): Promise<void> {
+  await db.run("UPDATE remediations SET status = 'not_proven', error = $1 WHERE id = $2", [error, remediationId]);
+}
+
+export async function markRemediationFailed(
+  db: Database,
+  driftId: string,
+  message: string,
+  finishedAt = nowIso(),
+): Promise<void> {
+  await db.run(
+    `UPDATE remediations SET status = 'failed', error = $1, finished_at = $2
+     WHERE drift_id = $3 AND status IN ('running', 'verifying')`,
+    [message, finishedAt, driftId],
+  );
+}
+
+export async function getRemediationForDrift(db: Database, driftId: string): Promise<RemediationRow | null> {
+  const row = await db.get('SELECT * FROM remediations WHERE drift_id = $1', [driftId]);
   return row ? toRemediation(row) : null;
 }
 
-export function getJob(db: Database, jobId: string): JobRow | null {
-  const row = db.prepare('SELECT * FROM jobs WHERE id = ?').get(jobId);
+export async function getRemediationByIdForUser(
+  db: Database,
+  remediationId: string,
+  userId: string,
+): Promise<RemediationRow | null> {
+  const row = await db.get('SELECT * FROM remediations WHERE id = $1 AND user_id = $2', [remediationId, userId]);
+  return row ? toRemediation(row) : null;
+}
+
+export async function getRemediationIdForDriftForUser(
+  db: Database,
+  driftId: string,
+  userId: string,
+): Promise<string | null> {
+  const row = await db.get('SELECT id FROM remediations WHERE drift_id = $1 AND user_id = $2', [driftId, userId]);
+  return row ? String(row.id) : null;
+}
+
+export async function getJob(db: Database, jobId: string): Promise<JobRow | null> {
+  const row = await db.get('SELECT * FROM jobs WHERE id = $1', [jobId]);
   return row ? toJob(row) : null;
 }
 
-export function getPullRequestForDrift(db: Database, driftId: string): PullRequestRow | null {
-  const row = db.prepare(`
-    SELECT pr.* FROM pull_requests pr
-    JOIN remediations rem ON rem.id = pr.remediation_id
-    WHERE rem.drift_id = ?
-  `).get(driftId);
+export async function updateJobPayloadAndMessage(
+  db: Database,
+  jobId: string,
+  payload: string,
+  message: string,
+): Promise<void> {
+  await db.run('UPDATE jobs SET payload = $1, message = $2 WHERE id = $3', [payload, message, jobId]);
+}
+
+export async function getPullRequestForDrift(db: Database, driftId: string): Promise<PullRequestRow | null> {
+  const row = await db.get(
+    `SELECT pr.* FROM pull_requests pr
+     JOIN remediations rem ON rem.id = pr.remediation_id
+     WHERE rem.drift_id = $1`,
+    [driftId],
+  );
   return row ? toPullRequest(row) : null;
 }
 
+export async function getPullRequestByRemediation(
+  db: Database,
+  remediationId: string,
+): Promise<PullRequestRow | null> {
+  const row = await db.get('SELECT * FROM pull_requests WHERE remediation_id = $1', [remediationId]);
+  return row ? toPullRequest(row) : null;
+}
+
+export async function getPullRequestByIdForUser(
+  db: Database,
+  pullRequestId: string,
+  userId: string,
+): Promise<PullRequestRow | null> {
+  const row = await db.get('SELECT * FROM pull_requests WHERE id = $1 AND user_id = $2', [pullRequestId, userId]);
+  return row ? toPullRequest(row) : null;
+}
+
+export async function beginPullRequestCreation(
+  db: Database,
+  input: {
+    remediationId: string;
+    repoId: string;
+    userId: string;
+    branch: string;
+    title: string;
+    now?: string;
+  },
+): Promise<string> {
+  const existing = await db.get('SELECT id FROM pull_requests WHERE remediation_id = $1', [input.remediationId]);
+  const id = existing ? String(existing.id) : newId('pr');
+  const now = input.now ?? nowIso();
+  if (existing) {
+    await db.run(
+      "UPDATE pull_requests SET status = 'creating', branch = $1, title = $2, error = NULL, updated_at = $3 WHERE id = $4",
+      [input.branch, input.title, now, id],
+    );
+  } else {
+    await db.run(
+      `INSERT INTO pull_requests (id, remediation_id, repo_id, user_id, status, branch, title, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'creating', $5, $6, $7, $8)`,
+      [id, input.remediationId, input.repoId, input.userId, input.branch, input.title, now, now],
+    );
+  }
+  return id;
+}
+
+export async function markPullRequestCreated(
+  db: Database,
+  pullRequestId: string,
+  input: { url: string; number: number; updatedAt: string },
+): Promise<void> {
+  await db.run(
+    "UPDATE pull_requests SET status = 'created', url = $1, number = $2, state = 'open', updated_at = $3 WHERE id = $4",
+    [input.url, input.number, input.updatedAt, pullRequestId],
+  );
+}
+
+export async function markPullRequestFailed(
+  db: Database,
+  pullRequestId: string,
+  error: string,
+  updatedAt: string,
+): Promise<void> {
+  await db.run(
+    "UPDATE pull_requests SET status = 'failed', error = $1, updated_at = $2 WHERE id = $3",
+    [error, updatedAt, pullRequestId],
+  );
+}
+
+export async function updatePullRequestStateFromGitHub(
+  db: Database,
+  pullRequestId: string,
+  state: string,
+  url: string,
+  updatedAt: string,
+): Promise<void> {
+  await db.run(
+    'UPDATE pull_requests SET state = $1, url = $2, updated_at = $3 WHERE id = $4',
+    [state, url, updatedAt, pullRequestId],
+  );
+}
+
+export async function recordRunnerPullRequest(
+  db: Database,
+  input: {
+    remediationId: string;
+    repoId: string;
+    userId: string;
+    url: string;
+    number: number | null;
+    branch: string | null;
+  },
+): Promise<void> {
+  const existing = await db.get('SELECT id FROM pull_requests WHERE remediation_id = $1', [input.remediationId]);
+  if (existing) return;
+  const prId = newId('pr');
+  const now = nowIso();
+  await db.run(
+    `INSERT INTO pull_requests (id, remediation_id, repo_id, user_id, status, url, number, branch, title, state, error, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, 'created', $5, $6, $7, $8, 'open', NULL, $9, $10)
+     ON CONFLICT (remediation_id) DO NOTHING`,
+    [
+      prId,
+      input.remediationId,
+      input.repoId,
+      input.userId,
+      input.url,
+      input.number,
+      input.branch,
+      'DriftLock remediation',
+      now,
+      now,
+    ],
+  );
+}
+
+export async function listRemediationPullRequestsForUser(
+  db: Database,
+  userId: string,
+): Promise<Array<{ pr: PullRequestRow; repoId: string; driftId: string; summary: string }>> {
+  const rows = await db.all(
+    `SELECT pr.*, d.id AS drift_id, d.summary AS drift_summary
+     FROM pull_requests pr
+     JOIN remediations rem ON rem.id = pr.remediation_id
+     JOIN drift_events d ON d.id = rem.drift_id
+     JOIN repos r ON r.id = pr.repo_id
+     WHERE pr.user_id = $1 AND r.removed_at IS NULL
+     ORDER BY pr.created_at DESC`,
+    [userId],
+  );
+  return rows.map((row) => ({
+    pr: toPullRequest({ ...row }),
+    repoId: String(row.repo_id),
+    driftId: String(row.drift_id),
+    summary: String(row.drift_summary ?? ''),
+  }));
+}
+
+export async function uninvestigatedDriftIds(
+  db: Database,
+  repoId: string,
+  userId: string,
+): Promise<string[]> {
+  const rows = await db.all(
+    `SELECT d.id FROM drift_events d
+     LEFT JOIN investigations i ON i.drift_id = d.id
+     WHERE d.repo_id = $1 AND d.user_id = $2 AND i.id IS NULL
+     ORDER BY d.detected_at DESC LIMIT 20`,
+    [repoId, userId],
+  );
+  return rows.map((row) => String(row.id));
+}
+
+export async function markRepoSyncFailed(db: Database, repoId: string, message: string): Promise<void> {
+  await db.run(
+    "UPDATE repos SET last_sync_status = 'error', last_sync_error = $1 WHERE id = $2",
+    [message, repoId],
+  );
+}
+
+export async function getRepoRecordById(db: Database, repoId: string): Promise<RepoRow | null> {
+  const row = await db.get('SELECT * FROM repos WHERE id = $1', [repoId]);
+  return row ? toRepo(row) : null;
+}
+
+export async function reconcileStaleRuns(
+  db: Database,
+): Promise<{ investigations: number; remediations: number; pullRequests: number }> {
+  return db.transaction(async (tx) => {
+    const investigations = await tx.run(
+      `UPDATE investigations SET status = 'failed', error = 'interrupted; re-run the investigation', finished_at = $1
+       WHERE status = 'running' AND NOT EXISTS (
+         SELECT 1 FROM jobs j WHERE j.type = 'investigate' AND j.status IN ('queued','running')
+           AND j.payload->>'driftId' = investigations.drift_id
+       )`,
+      [nowIso()],
+    );
+
+    const remediations = await tx.run(
+      `UPDATE remediations SET status = 'failed', error = 'interrupted; re-run the remediation', finished_at = $1
+       WHERE status = 'running' AND NOT EXISTS (
+         SELECT 1 FROM jobs j WHERE j.type IN ('remediate', 'dispatch_runner') AND j.status IN ('queued','running')
+           AND j.payload->>'driftId' = remediations.drift_id
+       )`,
+      [nowIso()],
+    );
+
+    const pullRequests = await tx.run(
+      `UPDATE pull_requests SET status = 'failed', error = 'interrupted; retry the pull request', updated_at = $1
+       WHERE status = 'creating' AND NOT EXISTS (
+         SELECT 1 FROM jobs j WHERE j.type = 'create_pr' AND j.status IN ('queued','running')
+           AND j.payload->>'driftId' = (SELECT drift_id FROM remediations r WHERE r.id = pull_requests.remediation_id)
+       )`,
+      [nowIso()],
+    );
+
+    return {
+      investigations: Number(investigations.changes),
+      remediations: Number(remediations.changes),
+      pullRequests: Number(pullRequests.changes),
+    };
+  });
+}
+
 export function toRepo(row: Record<string, unknown>): RepoRow {
+  const monitoring = row.monitoring;
   return {
     id: String(row.id),
     user_id: String(row.user_id),
@@ -539,7 +818,7 @@ export function toRepo(row: Record<string, unknown>): RepoRow {
     full_name: String(row.full_name),
     workspace: String(row.workspace),
     default_branch: row.default_branch === null ? null : String(row.default_branch),
-    monitoring: Number(row.monitoring),
+    monitoring: monitoring === true || monitoring === 't' || monitoring === 'true' || Number(monitoring) === 1,
     created_at: String(row.created_at),
     removed_at: row.removed_at === null ? null : String(row.removed_at),
     last_synced_at: row.last_synced_at === null || row.last_synced_at === undefined ? null : String(row.last_synced_at),
@@ -630,6 +909,8 @@ export function toRemediation(row: Record<string, unknown>): RemediationRow {
     started_at: row.started_at === null ? null : String(row.started_at),
     finished_at: row.finished_at === null ? null : String(row.finished_at),
     created_at: String(row.created_at),
+    agent_cmd: row.agent_cmd === null || row.agent_cmd === undefined ? null : String(row.agent_cmd),
+    run_meta: row.run_meta === null || row.run_meta === undefined ? null : String(row.run_meta),
   };
 }
 
@@ -680,24 +961,284 @@ export interface UserSettings {
   agent_cmd: string | null;
 }
 
-export function userSettings(db: Database, userId: string): UserSettings {
-  const row = db.prepare('SELECT agent_cmd FROM user_settings WHERE user_id = ?').get(userId);
+export async function userSettings(db: Database, userId: string): Promise<UserSettings> {
+  const row = await db.get('SELECT agent_cmd FROM user_settings WHERE user_id = $1', [userId]);
   return { agent_cmd: row && row.agent_cmd !== null ? String(row.agent_cmd) : null };
 }
 
-export function setUserAgentCmd(db: Database, userId: string, agentCmd: string | null): void {
-  db.prepare(`
-    INSERT INTO user_settings (user_id, agent_cmd, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET agent_cmd = excluded.agent_cmd, updated_at = excluded.updated_at
-  `).run(userId, agentCmd, nowIso());
+export async function setUserAgentCmd(db: Database, userId: string, agentCmd: string | null): Promise<void> {
+  await db.run(
+    `INSERT INTO user_settings (user_id, agent_cmd, updated_at) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id) DO UPDATE SET agent_cmd = EXCLUDED.agent_cmd, updated_at = EXCLUDED.updated_at`,
+    [userId, agentCmd, nowIso()],
+  );
 }
 
-export function repoById(db: Database, repoId: string): RepoRow | null {
-  const row = db.prepare('SELECT * FROM repos WHERE id = ? AND removed_at IS NULL').get(repoId);
+export async function repoById(db: Database, repoId: string): Promise<RepoRow | null> {
+  const row = await db.get('SELECT * FROM repos WHERE id = $1 AND removed_at IS NULL', [repoId]);
   return row ? toRepo(row) : null;
 }
 
-export function installationRowByGithubId(db: Database, installationId: number): Record<string, unknown> | null {
-  const row = db.prepare('SELECT * FROM installations WHERE installation_id = ? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1').get(installationId);
-  return row ?? null;
+export async function installationRowById(db: Database, installationRowId: string): Promise<Record<string, unknown> | null> {
+  return db.get('SELECT * FROM installations WHERE id = $1', [installationRowId]);
+}
+
+export async function hasActiveRemediationForRepo(db: Database, userId: string, repoId: string): Promise<boolean> {
+  const row = await db.get(
+    `SELECT 1 FROM jobs WHERE type = 'remediate' AND status IN ('queued','running')
+      AND user_id = $1 AND payload->>'repoId' = $2`,
+    [userId, repoId],
+  );
+  return Boolean(row);
+}
+
+export async function installationRowByGithubId(db: Database, installationId: number): Promise<Record<string, unknown> | null> {
+  return db.get(
+    'SELECT * FROM installations WHERE installation_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
+    [installationId],
+  );
+}
+
+export async function insertWebhookDelivery(
+  db: Database,
+  input: { delivery: string; event: string; action: string | null },
+): Promise<boolean> {
+  const inserted = await db.run(
+    `INSERT INTO webhook_events (id, delivery, event, action, received_at)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (delivery) DO NOTHING`,
+    [newId('wh'), input.delivery, input.event, input.action, nowIso()],
+  );
+  return inserted.changes > 0;
+}
+
+export async function listActiveInstallations(db: Database, userId: string): Promise<InstallationRow[]> {
+  const rows = await db.all('SELECT * FROM installations WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC', [userId]);
+  return rows.map((row) => ({
+    id: String(row.id),
+    user_id: String(row.user_id),
+    installation_id: Number(row.installation_id),
+    account_login: String(row.account_login),
+    account_type: String(row.account_type),
+    created_at: String(row.created_at),
+    revoked_at: row.revoked_at === null ? null : String(row.revoked_at),
+  }));
+}
+
+export async function upsertInstallationRow(
+  db: Database,
+  userId: string,
+  installation: { id: number; accountLogin: string; accountType: string },
+): Promise<string> {
+  const existing = await db.get('SELECT id FROM installations WHERE user_id = $1 AND installation_id = $2', [userId, installation.id]);
+  if (existing) {
+    await db.run(
+      'UPDATE installations SET account_login = $1, account_type = $2, revoked_at = NULL WHERE id = $3',
+      [installation.accountLogin, installation.accountType, String(existing.id)],
+    );
+    return String(existing.id);
+  }
+  const id = newId('ins');
+  await db.run(
+    `INSERT INTO installations (id, user_id, installation_id, account_login, account_type, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [id, userId, installation.id, installation.accountLogin, installation.accountType, nowIso()],
+  );
+  return id;
+}
+
+export async function revokeInstallationForUserGithubId(db: Database, userId: string, installationId: number): Promise<void> {
+  await db.run(
+    'UPDATE installations SET revoked_at = $1 WHERE user_id = $2 AND installation_id = $3 AND revoked_at IS NULL',
+    [nowIso(), userId, installationId],
+  );
+}
+
+export async function revokeInstallationByGithubId(db: Database, installationId: number): Promise<void> {
+  await db.run('UPDATE installations SET revoked_at = $1 WHERE installation_id = $2', [nowIso(), installationId]);
+}
+
+export async function removeReposForInstallationGithubId(db: Database, installationId: number): Promise<void> {
+  await db.run(
+    `UPDATE repos SET removed_at = $1 WHERE installation_id IN (
+       SELECT id FROM installations WHERE installation_id = $2
+     )`,
+    [nowIso(), installationId],
+  );
+}
+
+export async function removeRepoByFullNameForUser(db: Database, userId: string, fullName: string): Promise<void> {
+  await db.run('UPDATE repos SET removed_at = $1 WHERE user_id = $2 AND full_name = $3', [nowIso(), userId, fullName]);
+}
+
+export async function listMonitoredReposByFullNameForUser(db: Database, userId: string, fullName: string): Promise<RepoRow[]> {
+  const rows = await db.all(
+    'SELECT * FROM repos WHERE user_id = $1 AND full_name = $2 AND removed_at IS NULL AND monitoring = TRUE',
+    [userId, fullName],
+  );
+  return rows.map(toRepo);
+}
+
+export async function updatePullRequestStateByNumberForRepoFullName(
+  db: Database,
+  userId: string,
+  repoFullName: string,
+  number: number,
+  state: string,
+): Promise<void> {
+  await db.run(
+    `UPDATE pull_requests SET state = $1, updated_at = $2
+     WHERE number = $3 AND repo_id IN (SELECT id FROM repos WHERE user_id = $4 AND full_name = $5)`,
+    [state, nowIso(), number, userId, repoFullName],
+  );
+}
+
+export async function upsertRepoForUser(
+  db: Database,
+  dataDir: string,
+  userId: string,
+  input: {
+    source: 'local' | 'github';
+    installationId: string | null;
+    owner: string;
+    name: string;
+    fullName: string;
+    workspace: string;
+    defaultBranch: string;
+  },
+): Promise<{ repoId: string; existed: boolean }> {
+  const existing = await db.get('SELECT * FROM repos WHERE user_id = $1 AND full_name = $2', [userId, input.fullName]);
+  if (existing) {
+    const id = String(existing.id);
+    const workspace = input.source === 'local'
+      ? input.workspace
+      : String(existing.workspace) || input.workspace;
+    await db.run(
+      'UPDATE repos SET removed_at = NULL, monitoring = TRUE, workspace = $1, default_branch = $2, owner = $3, name = $4, source = $5, installation_id = $6 WHERE id = $7',
+      [workspace, input.defaultBranch, input.owner, input.name, input.source, input.installationId, id],
+    );
+    return { repoId: id, existed: true };
+  }
+  const id = newId('repo');
+  const workspace = input.workspace || join(dataDir, 'workspaces', id);
+  await db.run(
+    `INSERT INTO repos (id, user_id, installation_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE, $10)`,
+    [id, userId, input.installationId, input.source, input.owner, input.name, input.fullName, workspace, input.defaultBranch, nowIso()],
+  );
+    return { repoId: id, existed: false };
+}
+
+/** ------------------------------------------------------------------ runner credentials */
+
+export interface RunnerCredentialRow {
+  id: string;
+  userId: string;
+  repoId: string;
+  jobId: string;
+  attempt: number;
+  nonce: string;
+  expiresAt: string;
+  consumedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface IssueRunnerCredentialInput {
+  userId: string;
+  repoId: string;
+  jobId: string;
+  attempt: number;
+  ttlMs?: number;
+}
+
+export async function issueRunnerCredential(
+  db: Database,
+  input: IssueRunnerCredentialInput,
+): Promise<{ id: string; nonce: string; expiresAt: string }> {
+  const id = newId('rc');
+  const nonce = randomToken(24);
+  const ttl = input.ttlMs ?? 2 * 60 * 60 * 1000; // 2 hours default
+  const expiresAt = new Date(Date.now() + ttl).toISOString();
+  const now = nowIso();
+  await db.run(
+    `INSERT INTO runner_credentials (id, user_id, repo_id, job_id, attempt, nonce, expires_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [id, input.userId, input.repoId, input.jobId, input.attempt, nonce, expiresAt, now],
+  );
+  return { id, nonce, expiresAt };
+}
+
+export async function getRunnerCredential(
+  db: Database,
+  nonce: string,
+): Promise<RunnerCredentialRow | null> {
+  const row = await db.get('SELECT * FROM runner_credentials WHERE nonce = $1', [nonce]);
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    repoId: String(row.repo_id),
+    jobId: String(row.job_id),
+    attempt: Number(row.attempt),
+    nonce: String(row.nonce),
+    expiresAt: String(row.expires_at),
+    consumedAt: row.consumed_at === null ? null : String(row.consumed_at),
+    revokedAt: row.revoked_at === null ? null : String(row.revoked_at),
+    createdAt: String(row.created_at),
+  };
+}
+
+export async function consumeRunnerCredential(
+  db: Database,
+  nonce: string,
+): Promise<boolean> {
+  const now = nowIso();
+  const result = await db.run(
+    `UPDATE runner_credentials SET consumed_at = $1
+     WHERE nonce = $2 AND consumed_at IS NULL AND revoked_at IS NULL
+       AND expires_at > $3`,
+    [now, nonce, now],
+  );
+  return result.changes > 0;
+}
+
+export async function revokeRunnerCredential(
+  db: Database,
+  nonce: string,
+): Promise<void> {
+  await db.run(
+    `UPDATE runner_credentials SET revoked_at = $1 WHERE nonce = $2`,
+    [nowIso(), nonce],
+  );
+}
+
+export async function listRunnerCredentialsForJob(
+  db: Database,
+  jobId: string,
+): Promise<RunnerCredentialRow[]> {
+  const rows = await db.all('SELECT * FROM runner_credentials WHERE job_id = $1 ORDER BY created_at DESC', [jobId]);
+  return rows.map((row) => ({
+    id: String(row.id),
+    userId: String(row.user_id),
+    repoId: String(row.repo_id),
+    jobId: String(row.job_id),
+    attempt: Number(row.attempt),
+    nonce: String(row.nonce),
+    expiresAt: String(row.expires_at),
+    consumedAt: row.consumed_at === null ? null : String(row.consumed_at),
+    revokedAt: row.revoked_at === null ? null : String(row.revoked_at),
+    createdAt: String(row.created_at),
+  }));
+}
+
+export async function cleanupExpiredRunnerCredentials(
+  db: Database,
+): Promise<number> {
+  const now = nowIso();
+  const result = await db.run(
+    `DELETE FROM runner_credentials WHERE expires_at <= $1`,
+    [now],
+  );
+  return Number(result.changes);
 }

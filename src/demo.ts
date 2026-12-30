@@ -155,7 +155,7 @@ async function main(argv: readonly string[]): Promise<number> {
     // Stage C - change detection + impact analysis (real observe + contract match)
     must('git', ['init'], repo);
     must('git', ['add', '.'], repo);
-    must('git', ['-c', 'user.email=demo@driftlock.local', '-c', 'user.name=DriftLock Demo', 'commit', '-m', 'init'], repo);
+    must('git', ['-c', 'user.email=demo@inifore.local', '-c', 'user.name=DriftLock Demo', 'commit', '-m', 'init'], repo);
     const port = 10000 + Math.floor(Math.random() * 20000);
     const watchUrl = `http://127.0.0.1:${port}/spec.json`;
     writeText(join(tmp, 'spec.json'), oldSpec);
@@ -163,18 +163,18 @@ async function main(argv: readonly string[]): Promise<number> {
     const server = spawn(process.execPath, [join(tmp, 'serve.mjs'), join(tmp, 'spec.json')], { stdio: 'ignore' });
     await new Promise((r) => setTimeout(r, 300));
     try {
-      const driftlockDir = join(repo, '.driftlock');
-      mkdirSync(driftlockDir, { recursive: true });
+      const iniforeDir = join(repo, '.inifore');
+      mkdirSync(iniforeDir, { recursive: true });
       // real scan+contracts persisted via CLI modules reused by observe path
-      must(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', driftlockDir], root);
-      must(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', driftlockDir], root);
-      must(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watchUrl}`, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--update'], root);
+      must(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', iniforeDir], root);
+      must(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', iniforeDir], root);
+      must(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watchUrl}`, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--update'], root);
 
       // swap to new spec (real change)
       writeText(join(tmp, 'spec.json'), newSpec);
-      sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watchUrl}`, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--out', driftlockDir], root);
+      sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watchUrl}`, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--out', iniforeDir], root);
 
-      const drift = await gatherDrift(parseObserveArgs([repo, `--watch=${watchUrl}`, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json')]), (await import('./observer/fetchSource.ts')).httpFetcher);
+      const drift = await gatherDrift(parseObserveArgs([repo, `--watch=${watchUrl}`, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json')]), (await import('./observer/fetchSource.ts')).httpFetcher);
       if (!drift.ok) throw new Error(drift.error);
       const brief = buildBrief(drift.context.impacts, drift.context.bodies);
       const impact = { events: drift.context.result.events, impacts: drift.context.impacts, brief, unresolved: drift.context.unreachable };
@@ -206,7 +206,7 @@ async function main(argv: readonly string[]): Promise<number> {
       console.log(`\n== Stage D/E: Remediation + independent verification ==`);
       console.log(`scenario: ${args.scenario} (${args.scenario === 'failure' ? 'deliberately wrong patch' : 'scripted fix'})`);
       const fixResult = await runFix({
-        ...parseObserveArgs([repo, `--watch=${watchUrl}`, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--out', driftlockDir]),
+        ...parseObserveArgs([repo, `--watch=${watchUrl}`, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--out', iniforeDir]),
         agent: agentCmd,
         base,
         test: 'node --test test/invoice.test.mjs',
@@ -223,14 +223,14 @@ async function main(argv: readonly string[]): Promise<number> {
       writeText(join(outDir, 'proposed.patch'), diff || '# no diff\n');
       // Bound check: patch must not modify unrelated files.
       const impactedFiles = new Set(impact.impacts.map((i: any) => i.contract.file));
-      const unrelated = changedNames.filter((f: string) => !impactedFiles.has(f) && !f.startsWith('.driftlock/') && !f.includes('test/') && !f.endsWith('.test.mjs') && !f.endsWith('.test.ts') && !f.endsWith('.spec.ts'));
+      const unrelated = changedNames.filter((f: string) => !impactedFiles.has(f) && !f.startsWith('.inifore/') && !f.includes('test/') && !f.endsWith('.test.mjs') && !f.endsWith('.test.ts') && !f.endsWith('.spec.ts'));
       const bounded = { ok: unrelated.length === 0, changedFiles: changedNames, unrelatedFiles: unrelated, impactedFiles: [...impactedFiles] };
       const verification = { report: fixResult.report, packetPath: fixResult.packetPath, reason: fixResult.reason, exitCode: fixResult.code, diffHash: createHash('sha256').update(diff).digest('hex'), bounded };
       writeJson(join(outDir, 'verification.json'), verification);
       summary.stages = { ...(summary.stages as object), D_E_remediation: { ok: fixResult.report?.proven === true && bounded.ok, exitCode: fixResult.code, proven: fixResult.report?.proven ?? false, stopReason: fixResult.report?.stopReason ?? null, reason: fixResult.reason, bounded } };
       console.log(`\nProposed diff (real):\n${diff || '(no diff)'}`);
       console.log(`Reason/evidence: ${providerChange.description}`);
-      console.log(`Bounded to impacted/test/driftlock files: ${bounded.ok ? 'yes' : 'NO - unrelated: ' + unrelated.join(', ')}`);
+      console.log(`Bounded to impacted/test/inifore files: ${bounded.ok ? 'yes' : 'NO - unrelated: ' + unrelated.join(', ')}`);
       console.log(`Verification: ${fixResult.report?.proven ? 'PROVEN' : 'NOT PROVEN'} (${fixResult.report?.stopReason ?? fixResult.reason})`);
 
       // Stage F - PR artifact (blocked unless proven)

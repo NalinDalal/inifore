@@ -3,7 +3,7 @@
  *
  * A team should not have to paste spec URLs into a dashboard: the repository
  * can say which contracts it depends on, in the same place the code lives.
- * `.driftlockrc.json` is read from the workspace on sync and only fills an
+ * `.iniforerc.json` is read from the workspace on sync and only fills an
  * empty source list, so the UI stays the override, not the required step.
  */
 import { readFile } from 'node:fs/promises';
@@ -16,7 +16,7 @@ export interface DeclaredSource {
   url: string;
 }
 
-export const REPO_CONFIG_FILE = '.driftlockrc.json';
+export const REPO_CONFIG_FILE = '.iniforerc.json';
 
 const KINDS = new Set(['spec', 'changelog', 'docs', 'release']);
 

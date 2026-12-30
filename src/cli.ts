@@ -20,12 +20,12 @@ interface ScanArgs {
 const USAGE = `inifore - drift-aware API change harness
 
 Usage:
-  inifore [scan] <repo> [--out .driftlock] [--skip a,b] [--quiet]
-  inifore endpoints <repo> [--query <text>] [--json] [--out .driftlock] [--inventory]
-  inifore init <repo> [--out .driftlock] [--baseline] [--watch <url>]
-  inifore observe <repo> --watch=<spec> --baseline <file> [--out .driftlock]
-  inifore contract <repo> [--out .driftlock]
-  inifore brief <repo> --watch=<spec> --baseline <file> [--out .driftlock]
+  inifore [scan] <repo> [--out .inifore] [--skip a,b] [--quiet]
+  inifore endpoints <repo> [--query <text>] [--json] [--out .inifore] [--inventory]
+  inifore init <repo> [--out .inifore] [--baseline] [--watch <url>]
+  inifore observe <repo> --watch=<spec> --baseline <file> [--out .inifore]
+  inifore contract <repo> [--out .inifore]
+  inifore brief <repo> --watch=<spec> --baseline <file> [--out .inifore]
   inifore prove <repo> --watch=<spec> --baseline <file> --base <rev> --test "npm test"
   inifore fix <repo> --watch=<spec> --baseline <file> --agent "<cmd>" --test "npm test" --base <rev>
   inifore run <repo> --watch=<spec> --baseline <file> [--agent "<cmd>" --test "npm test" --base <rev>]
@@ -119,7 +119,7 @@ async function runScan(args: ScanArgs): Promise<number> {
 }
 
 async function runInit(args: ScanArgs): Promise<number> {
-  const outDir = args.outDir ?? join(args.root, '.driftlock');
+  const outDir = args.outDir ?? join(args.root, '.inifore');
   const result = await initRepo({
     repo: args.root,
     outDir,

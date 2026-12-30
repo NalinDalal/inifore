@@ -18,10 +18,10 @@ export function buildPrPackage(input: {
   drift?: { kind: string; category: string; path: string; before: string | null; after: string | null; detail: string }[];
   impacts?: string[];
 }): PrPackage {
-  const firstFile = input.report.changedFiles.find((file) => !file.startsWith('.driftlock/')) ?? 'api-drift';
-  const branch = `driftlock/${slug(firstFile)}-${Date.now().toString(36)}`;
+  const firstFile = input.report.changedFiles.find((file) => !file.startsWith('.inifore/')) ?? 'api-drift';
+  const branch = `inifore/${slug(firstFile)}-${Date.now().toString(36)}`;
   const title = `fix: remediate API drift (${slug(firstFile)})`;
-  const changed = input.report.changedFiles.filter((file) => !file.startsWith('.driftlock/'));
+  const changed = input.report.changedFiles.filter((file) => !file.startsWith('.inifore/'));
   const lines: string[] = [];
   lines.push('## What changed upstream');
   lines.push('');

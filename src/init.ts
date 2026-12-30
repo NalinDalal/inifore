@@ -16,7 +16,7 @@ import { readRepoConfig } from './backend/repoSources.ts';
 
 export interface InitOptions {
   repo: string;
-  /** Defaults to `<repo>/.driftlock`. */
+  /** Defaults to `<repo>/.inifore`. */
   outDir?: string;
   skip?: readonly string[];
   /** Also fetch every discovered source once and write baseline.json. */
@@ -43,11 +43,11 @@ export interface InitResult {
 /**
  * One-command install for a repository: scan every third-party API surface,
  * capture call-site contracts, discover provider contract sources, and write
- * everything the observe/brief/fix/pr CLIs need into `.driftlock/`.
+ * everything the observe/brief/fix/pr CLIs need into `.inifore/`.
  */
 export async function initRepo(options: InitOptions): Promise<InitResult> {
   const repo = resolve(options.repo);
-  const outDir = resolve(options.outDir ?? join(repo, '.driftlock'));
+  const outDir = resolve(options.outDir ?? join(repo, '.inifore'));
 
   const inventory = await scan(repo, { skip: options.skip });
   const files = await walk(repo, { skip: options.skip });

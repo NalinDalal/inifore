@@ -10,7 +10,7 @@ export function newRunId(): string {
 }
 
 export function runDir(repo: string, runId: string): string {
-  return join(repo, '.driftlock', 'runs', runId);
+  return join(repo, '.inifore', 'runs', runId);
 }
 
 export function runJsonPath(repo: string, runId: string): string {

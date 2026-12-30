@@ -1,11 +1,10 @@
 import type { Database } from './db.ts';
 import type { WebConfig } from './config.ts';
 import { enqueueJob } from './jobs.ts';
-import { nowIso } from './db.ts';
 
 export interface Scheduler {
-  stop: () => void;
-  tick: () => number;
+  stop: () => Promise<void>;
+  tick: () => Promise<number>;
 }
 
 /**
@@ -15,15 +14,24 @@ export interface Scheduler {
 export function startScheduler(db: Database, config: WebConfig): Scheduler {
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
+  let activeTick: Promise<number> | null = null;
 
-  function tick(): number {
+  async function monitoredRepos(): Promise<Array<{ id: string; user_id: string }>> {
+    const rows = await db.all(
+      'SELECT id, user_id FROM repos WHERE removed_at IS NULL AND monitoring = TRUE',
+    );
+    return rows.map((row) => ({ id: String(row['id']), user_id: String(row['user_id']) }));
+  }
+
+  async function runTick(): Promise<number> {
     if (stopped || config.autoSyncMs <= 0) return 0;
-    const repos = db.prepare(
-      "SELECT id, user_id FROM repos WHERE removed_at IS NULL AND monitoring = 1"
-    ).all() as Array<{ id: string; user_id: string }>;
+    const repos = await monitoredRepos();
     let enqueued = 0;
     for (const repo of repos) {
-      const result = enqueueJob(db, {
+      // stop() may have flipped `stopped` while the repo list was in flight;
+      // a stopping scheduler must not enqueue further work.
+      if (stopped) break;
+      const result = await enqueueJob(db, {
         userId: String(repo.user_id),
         type: 'sync_repo',
         payload: { repoId: String(repo.id) },
@@ -31,25 +39,47 @@ export function startScheduler(db: Database, config: WebConfig): Scheduler {
       });
       if (!result.existing) enqueued += 1;
     }
-    if (enqueued > 0) {
-      db.prepare('UPDATE repos SET last_sync_error = COALESCE(last_sync_error, NULL) WHERE 0').run();
-    }
-    void nowIso;
     return enqueued;
+  }
+
+  // A polling interval or explicit concurrent call must not start a second
+  // tick while a previous async tick is still in flight.
+  function tick(): Promise<number> {
+    if (activeTick) return activeTick;
+    const current = (async () => {
+      try {
+        return await runTick();
+      } finally {
+        activeTick = null;
+      }
+    })();
+    activeTick = current;
+    return current;
   }
 
   if (config.autoSyncMs > 0) {
     timer = setInterval(() => {
-      try { tick(); } catch { /* scheduler must not crash server */ }
+      void tick().catch(() => { /* scheduler must not crash server */ });
     }, config.autoSyncMs);
     timer.unref();
   }
 
   return {
     tick,
-    stop() {
+    // The synchronous prefix (stopped flag + timer clear) runs before the
+    // returned promise, so callers that do not await still stop scheduling
+    // immediately; awaiting waits for an in-flight tick to drain.
+    stop(): Promise<void> {
       stopped = true;
-      if (timer) clearInterval(timer);
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (!activeTick) return Promise.resolve();
+      return activeTick.then(
+        () => undefined,
+        () => undefined,
+      );
     },
   };
 }

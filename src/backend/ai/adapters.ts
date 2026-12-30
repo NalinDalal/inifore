@@ -217,15 +217,15 @@ function parseAnthropicResponse(raw: Record<string, unknown>): ModelResponse {
 export class UsageRecordingAdapter implements ModelAdapter {
   readonly id: string;
   private readonly inner: ModelAdapter;
-  private readonly onUsage: (usage: ModelUsage | undefined) => void;
-  constructor(inner: ModelAdapter, onUsage: (usage: ModelUsage | undefined) => void) {
+  private readonly onUsage: (usage: ModelUsage | undefined) => void | Promise<void>;
+  constructor(inner: ModelAdapter, onUsage: (usage: ModelUsage | undefined) => void | Promise<void>) {
     this.inner = inner;
     this.onUsage = onUsage;
     this.id = inner.id;
   }
   async complete(req: ModelRequest): Promise<ModelResponse> {
     const res = await this.inner.complete(req);
-    this.onUsage(res.usage);
+    await this.onUsage(res.usage);
     return res;
   }
 }

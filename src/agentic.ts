@@ -178,7 +178,7 @@ async function runAgentDecision(repo: RepoMapping, event: NormalizedChangeEvent,
 }
 
 async function runRemediation(repo: RepoMapping, event: NormalizedChangeEvent, args: Args, decision: InvestigationDecision): Promise<number> {
-  const observeArgs = parseObserveArgs([repo.path, '--baseline', join(repo.path, '.driftlock', 'baseline.json')]);
+  const observeArgs = parseObserveArgs([repo.path, '--baseline', join(repo.path, '.inifore', 'baseline.json')]);
   console.log(`  -> invoking existing remediation harness for ${repo.name} (affected)`);
   const result = await runFix({ ...observeArgs, agent: args.agent, base: args.base, test: args.testCommand ?? 'npm test', maxRounds: 3, allowDirty: false, prepareOnly: false }, httpFetcher);
   const reportPath = join(args.outDir, `${safe(event.id)}.${safe(repo.name)}.remediation.json`);
@@ -195,13 +195,13 @@ function parseArgs(argv: readonly string[]): Args {
   const providers: string[] = [];
   for (const arg of argv) if (arg.startsWith('--provider=')) providers.push(...arg.slice(11).split(',').map((s)=>s.trim()).filter(Boolean));
   return {
-    eventsPath: resolve(get('events') ?? join(process.cwd(), '.driftlock', 'observer', 'change-events.json')),
-    reposPath: resolve(get('repos') ?? join(process.cwd(), '.driftlock', 'observer', 'repos.json')),
-    outDir: resolve(get('out') ?? join(process.cwd(), '.driftlock', 'observer', 'runs', String(Date.now()))),
+    eventsPath: resolve(get('events') ?? join(process.cwd(), '.inifore', 'observer', 'change-events.json')),
+    reposPath: resolve(get('repos') ?? join(process.cwd(), '.inifore', 'observer', 'repos.json')),
+    outDir: resolve(get('out') ?? join(process.cwd(), '.inifore', 'observer', 'runs', String(Date.now()))),
     agent: get('agent'),
     provider: providers,
     allRegistry: argv.includes('--all-registry'),
-    statePath: resolve(get('state') ?? join(process.cwd(), '.driftlock', 'observer', 'state.json')),
+    statePath: resolve(get('state') ?? join(process.cwd(), '.inifore', 'observer', 'state.json')),
     remediate: argv.includes('--remediate'),
     testCommand: get('test'),
     base: get('base') ?? 'HEAD',

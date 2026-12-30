@@ -40,8 +40,8 @@ function parseArgs(argv: readonly string[]): Args {
   const repo = resolve(pos[0] ?? '.');
   return {
     repo,
-    reportPath: report.value ? resolve(report.value) : join(repo, '.driftlock', 'remediation.json'),
-    outDir: out.value ? resolve(out.value) : join(repo, '.driftlock'),
+    reportPath: report.value ? resolve(report.value) : join(repo, '.inifore', 'remediation.json'),
+    outDir: out.value ? resolve(out.value) : join(repo, '.inifore'),
     base: base.value,
     create: argv.includes('--create'),
   };
@@ -139,7 +139,7 @@ async function main(argv: readonly string[]): Promise<number> {
   let drift: { kind: string; category: string; path: string; before: string | null; after: string | null; detail: string }[] = [];
   let impacts: string[] = [];
   try {
-    const raw = JSON.parse(await readFile(join(args.repo, '.driftlock', 'drift.json'), 'utf8')) as Record<string, unknown>;
+    const raw = JSON.parse(await readFile(join(args.repo, '.inifore', 'drift.json'), 'utf8')) as Record<string, unknown>;
     if (Array.isArray(raw['events'])) {
       for (const item of raw['events']) {
         if (!isRecord(item)) continue;
@@ -168,10 +168,10 @@ async function main(argv: readonly string[]): Promise<number> {
   } catch { /* drift evidence is optional for local PR preview */ }
   const pkg = buildPrPackage({ report, base, sourceId, summary, drift, impacts });
 
-  // Create branch and commit only changed non-.driftlock files.
-  const files = report.changedFiles.filter((file) => !file.startsWith('.driftlock/') && file !== '.driftlock');
+  // Create branch and commit only changed non-.inifore files.
+  const files = report.changedFiles.filter((file) => !file.startsWith('.inifore/') && file !== '.inifore');
   if (files.length === 0) {
-    console.error('no non-.driftlock changed files to package');
+    console.error('no non-.inifore changed files to package');
     return 2;
   }
 

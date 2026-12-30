@@ -103,8 +103,8 @@ function parseArgs(argv: readonly string[]): Args {
     cwd,
     providers,
     all: argv.includes('--all-registry'),
-    statePath: stateIndex >= 0 && stateValue && !stateValue.startsWith('--') ? resolve(stateValue) : join(cwd, '.driftlock', 'observer', 'state.json'),
-    eventsPath: eventsIndex >= 0 && eventsValue && !eventsValue.startsWith('--') ? resolve(eventsValue) : join(cwd, '.driftlock', 'observer', 'change-events.json'),
+    statePath: stateIndex >= 0 && stateValue && !stateValue.startsWith('--') ? resolve(stateValue) : join(cwd, '.inifore', 'observer', 'state.json'),
+    eventsPath: eventsIndex >= 0 && eventsValue && !eventsValue.startsWith('--') ? resolve(eventsValue) : join(cwd, '.inifore', 'observer', 'change-events.json'),
     manualPath,
     quiet: argv.includes('--quiet'),
   };

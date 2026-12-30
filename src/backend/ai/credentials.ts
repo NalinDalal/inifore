@@ -52,7 +52,7 @@ export interface SaveByokInput {
 }
 
 /** Encrypts with the existing AES-256-GCM helper; never stores plaintext keys. */
-export function saveByokCredential(db: Database, input: SaveByokInput): AiCredentialRecord {
+export async function saveByokCredential(db: Database, input: SaveByokInput): Promise<AiCredentialRecord> {
   if (!isAiProvider(input.provider)) throw new Error('unsupported AI provider');
   const key = input.apiKey.trim();
   const model = input.model.trim();
@@ -62,64 +62,70 @@ export function saveByokCredential(db: Database, input: SaveByokInput): AiCreden
   const encrypted = encryptSecret(input.secret, key);
   const now = nowIso();
   const repoId = input.repoId ?? null;
-  const existing = db.prepare('SELECT id FROM ai_credentials WHERE user_id = ? AND repo_id IS ?')
-    .get(input.userId, repoId) as { id: string } | undefined;
+  const existing = await db.get(
+    'SELECT id FROM ai_credentials WHERE user_id = $1 AND repo_id IS NOT DISTINCT FROM $2',
+    [input.userId, repoId],
+  );
   if (existing) {
-    db.prepare(`
-      UPDATE ai_credentials SET provider = ?, model = ?, base_url = ?, api_key = ?, updated_at = ?,
-        last_tested_at = NULL, last_test_status = NULL
-      WHERE id = ? AND user_id = ?
-    `).run(input.provider, model, baseUrl, encrypted, now, String(existing.id), input.userId);
-    return getCredentialById(db, input.secret, input.userId, String(existing.id))!;
+    await db.run(
+      `UPDATE ai_credentials SET provider = $1, model = $2, base_url = $3, api_key = $4, updated_at = $5,
+         last_tested_at = NULL, last_test_status = NULL
+       WHERE id = $6 AND user_id = $7`,
+      [input.provider, model, baseUrl, encrypted, now, String(existing['id']), input.userId],
+    );
+    return (await getCredentialById(db, input.secret, input.userId, String(existing['id'])))!;
   }
   const id = newId('aic');
-  db.prepare(`
-    INSERT INTO ai_credentials (id, user_id, repo_id, provider, model, base_url, api_key, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, input.userId, repoId, input.provider, model, baseUrl, encrypted, now, now);
-  return getCredentialById(db, input.secret, input.userId, id)!;
+  await db.run(
+    `INSERT INTO ai_credentials (id, user_id, repo_id, provider, model, base_url, api_key, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [id, input.userId, repoId, input.provider, model, baseUrl, encrypted, now, now],
+  );
+  return (await getCredentialById(db, input.secret, input.userId, id))!;
 }
 
-export function getCredentialById(db: Database, secret: string, userId: string, id: string): AiCredentialRecord | null {
-  const row = db.prepare('SELECT * FROM ai_credentials WHERE id = ? AND user_id = ?').get(id, userId);
+export async function getCredentialById(db: Database, secret: string, userId: string, id: string): Promise<AiCredentialRecord | null> {
+  const row = await db.get('SELECT * FROM ai_credentials WHERE id = $1 AND user_id = $2', [id, userId]);
   if (!isRecord(row)) return null;
   const decrypted = decryptSecret(secret, String(row['api_key']));
-  if ( decrypted === null) return null;
+  if (decrypted === null) return null;
   return toCredentialRecord(row, decrypted);
 }
 
 /** Repo-scoped credential wins over the workspace-level credential. */
-export function getByokCredential(db: Database, secret: string, userId: string, repoId: string | null = null): AiCredentialRecord | null {
+export async function getByokCredential(db: Database, secret: string, userId: string, repoId: string | null = null): Promise<AiCredentialRecord | null> {
   if (repoId) {
-    const repoRow = db.prepare('SELECT * FROM ai_credentials WHERE user_id = ? AND repo_id = ?').get(userId, repoId);
+    const repoRow = await db.get('SELECT * FROM ai_credentials WHERE user_id = $1 AND repo_id = $2', [userId, repoId]);
     if (isRecord(repoRow)) {
       const key = decryptSecret(secret, String(repoRow['api_key']));
       if (key !== null) return toCredentialRecord(repoRow, key);
     }
   }
-  const row = db.prepare('SELECT * FROM ai_credentials WHERE user_id = ? AND repo_id IS NULL').get(userId);
+  const row = await db.get('SELECT * FROM ai_credentials WHERE user_id = $1 AND repo_id IS NULL', [userId]);
   if (!isRecord(row)) return null;
   const key = decryptSecret(secret, String(row['api_key']));
   return key === null ? null : toCredentialRecord(row, key);
 }
 
-export function listByokCredentials(db: Database, userId: string): AiCredentialRecord[] {
-  const rows = db.prepare('SELECT * FROM ai_credentials WHERE user_id = ? ORDER BY created_at DESC').all(userId);
+export async function listByokCredentials(db: Database, userId: string): Promise<AiCredentialRecord[]> {
+  const rows = await db.all('SELECT * FROM ai_credentials WHERE user_id = $1 ORDER BY created_at DESC', [userId]);
   return rows.filter(isRecord).map((row) => publicCredential(toCredentialRecord(row)));
 }
 
-export function deleteByokCredential(db: Database, userId: string, id: string): boolean {
-  const result = db.prepare('DELETE FROM ai_credentials WHERE id = ? AND user_id = ?').run(id, userId);
+export async function deleteByokCredential(db: Database, userId: string, id: string): Promise<boolean> {
+  const result = await db.run('DELETE FROM ai_credentials WHERE id = $1 AND user_id = $2', [id, userId]);
   return result.changes > 0;
 }
 
-export function recordCredentialTest(db: Database, userId: string, id: string, ok: boolean): void {
-  db.prepare('UPDATE ai_credentials SET last_tested_at = ?, last_test_status = ? WHERE id = ? AND user_id = ?')
-    .run(nowIso(), ok ? 'ok' : 'failed', id, userId);
+export async function recordCredentialTest(db: Database, userId: string, id: string, ok: boolean): Promise<void> {
+  await db.run(
+    'UPDATE ai_credentials SET last_tested_at = $1, last_test_status = $2 WHERE id = $3 AND user_id = $4',
+    [nowIso(), ok ? 'ok' : 'failed', id, userId],
+  );
 }
 
-export function getWorkspaceAiSettings(db: Database, userId: string): { mode: AiMode | null; managedModel: string | null } {
-  const row = db.prepare('SELECT * FROM workspace_ai_settings WHERE user_id = ?').get(userId);
+export async function getWorkspaceAiSettings(db: Database, userId: string): Promise<{ mode: AiMode | null; managedModel: string | null }> {
+  const row = await db.get('SELECT * FROM workspace_ai_settings WHERE user_id = $1', [userId]);
   if (!isRecord(row)) return { mode: null, managedModel: null };
   return {
     mode: isAiMode(row['mode']) ? row['mode'] : null,
@@ -127,33 +133,54 @@ export function getWorkspaceAiSettings(db: Database, userId: string): { mode: Ai
   };
 }
 
-export function setWorkspaceAiMode(db: Database, userId: string, mode: AiMode | null, managedModel: string | null = null): void {
+export async function setWorkspaceAiMode(db: Database, userId: string, mode: AiMode | null, managedModel: string | null = null): Promise<void> {
   const model = managedModel?.trim() || null;
   if (model && model.length > 200) throw new Error('managed model is too long');
-  db.prepare(`
-    INSERT INTO workspace_ai_settings (user_id, mode, managed_model, updated_at)
-    VALUES (?, ?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET mode = excluded.mode, managed_model = excluded.managed_model, updated_at = excluded.updated_at
-  `).run(userId, mode, model, nowIso());
+  await db.run(
+    `INSERT INTO workspace_ai_settings (user_id, mode, managed_model, updated_at)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_id) DO UPDATE SET mode = EXCLUDED.mode, managed_model = EXCLUDED.managed_model, updated_at = EXCLUDED.updated_at`,
+    [userId, mode, model, nowIso()],
+  );
 }
 
-export function recordAudit(
+/**
+ * Mandatory audit write: callers await it after the mutation and before
+ * responding, and persistence failures propagate. There are no best-effort
+ * audit writes in the backend today.
+ */
+export async function recordAudit(
   db: Database,
   input: { userId: string; actor: string; action: string; targetType: string; targetId?: string | null; metadata?: Record<string, unknown> },
-): void {
-  db.prepare(`
-    INSERT INTO audit_events (id, user_id, actor, action, target_type, target_id, metadata, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    newId('aud'),
-    input.userId,
-    input.actor,
-    input.action,
-    input.targetType,
-    input.targetId ?? null,
-    JSON.stringify(redactUnknown(input.metadata ?? {})),
-    nowIso(),
+): Promise<void> {
+  await db.run(
+    `INSERT INTO audit_events (id, user_id, actor, action, target_type, target_id, metadata, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      newId('aud'),
+      input.userId,
+      input.actor,
+      input.action,
+      input.targetType,
+      input.targetId ?? null,
+      JSON.stringify(redactUnknown(input.metadata ?? {})),
+      nowIso(),
+    ],
   );
+}
+
+export async function listAuditEvents(
+  db: Database,
+  userId: string,
+  limit = 30,
+): Promise<Array<Record<string, unknown>>> {
+  const capped = Math.max(1, Math.min(Math.floor(limit), 200));
+  const rows = await db.all(
+    `SELECT id, action, target_type, target_id, metadata, created_at
+     FROM audit_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`,
+    [userId, capped],
+  );
+  return rows.filter(isRecord);
 }
 
 export interface UsageRecordInput extends UsageContext {
@@ -166,18 +193,31 @@ export interface UsageRecordInput extends UsageContext {
   errorCode?: string | null;
 }
 
-export function recordAiUsage(db: Database, input: UsageRecordInput): void {
+export async function recordAiUsage(db: Database, input: UsageRecordInput): Promise<void> {
   const inTokens = Math.max(0, Math.floor(input.usage?.inputTokens ?? 0));
   const outTokens = Math.max(0, Math.floor(input.usage?.outputTokens ?? 0));
   const total = Math.max(inTokens + outTokens, Math.floor(input.usage?.totalTokens ?? 0));
-  db.prepare(`
-    INSERT INTO ai_usage (id, user_id, repo_id, drift_id, stage, mode, provider, model,
-      input_tokens, output_tokens, total_tokens, estimated_cost_usd, status, error_code, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    newId('aiu'), input.userId, input.repoId, input.driftId, input.stage,
-    input.mode, input.provider, input.model, inTokens, outTokens, total,
-    input.costUsd ?? 0, input.status, input.errorCode ?? null, nowIso(),
+  await db.run(
+    `INSERT INTO ai_usage (id, user_id, repo_id, drift_id, stage, mode, provider, model,
+       input_tokens, output_tokens, total_tokens, estimated_cost_usd, status, error_code, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    [
+      newId('aiu'),
+      input.userId,
+      input.repoId,
+      input.driftId,
+      input.stage,
+      input.mode,
+      input.provider,
+      input.model,
+      inTokens,
+      outTokens,
+      total,
+      input.costUsd ?? 0,
+      input.status,
+      input.errorCode ?? null,
+      nowIso(),
+    ],
   );
 }
 
@@ -187,26 +227,24 @@ export function estimateCost(managed: NonNullable<WebConfig['managedAi']>, usage
   return Math.round((input + output) * 1e6) / 1e6;
 }
 
-export function dailyUsage(db: Database, userId: string): AiUsageSummary & { tokens: number; runs: number; cost: number } {
+export async function dailyUsage(db: Database, userId: string): Promise<AiUsageSummary & { tokens: number; runs: number; cost: number }> {
   const day = nowIso().slice(0, 10);
-  const rows = db.prepare(`
-    SELECT stage, status, input_tokens, output_tokens, total_tokens, estimated_cost_usd, mode
-    FROM ai_usage WHERE user_id = ? AND created_at >= ? AND stage != 'test'
-  `).all(userId, `${day}T00:00:00.000Z`) as Array<{
-    stage: string; status: string; input_tokens: number; output_tokens: number;
-    total_tokens: number; estimated_cost_usd: number; mode: string;
-  }>;
+  const rows = await db.all(
+    `SELECT stage, status, input_tokens, output_tokens, total_tokens, estimated_cost_usd, mode
+     FROM ai_usage WHERE user_id = $1 AND created_at >= $2 AND stage != 'test'`,
+    [userId, `${day}T00:00:00.000Z`],
+  );
   let inputTokens = 0;
   let outputTokens = 0;
   let totalTokens = 0;
   let cost = 0;
   let failures = 0;
   for (const row of rows) {
-    inputTokens += Number(row.input_tokens);
-    outputTokens += Number(row.output_tokens);
-    totalTokens += Number(row.total_tokens);
-    cost += Number(row.estimated_cost_usd);
-    if (row.status !== 'ok') failures += 1;
+    inputTokens += Number(row['input_tokens']);
+    outputTokens += Number(row['output_tokens']);
+    totalTokens += Number(row['total_tokens']);
+    cost += Number(row['estimated_cost_usd']);
+    if (row['status'] !== 'ok') failures += 1;
   }
   return {
     runs: rows.length,
@@ -221,10 +259,10 @@ export function dailyUsage(db: Database, userId: string): AiUsageSummary & { tok
   };
 }
 
-export function enforceManagedLimits(db: Database, config: WebConfig, userId: string): void {
+export async function enforceManagedLimits(db: Database, config: WebConfig, userId: string): Promise<void> {
   const managed = config.managedAi;
   if (!managed) throw new Error('Inifore-managed AI is not configured on this server');
-  const usage = dailyUsage(db, userId);
+  const usage = await dailyUsage(db, userId);
   if (usage.runs >= managed.dailyRunLimit) {
     throw new Error(`daily managed AI run limit reached (${managed.dailyRunLimit}); try again tomorrow or use BYOK`);
   }
@@ -236,8 +274,8 @@ export function enforceManagedLimits(db: Database, config: WebConfig, userId: st
   }
 }
 
-export function usageSummary(db: Database, config: WebConfig, userId: string): AiUsageSummary {
-  const summary = dailyUsage(db, userId);
+export async function usageSummary(db: Database, config: WebConfig, userId: string): Promise<AiUsageSummary> {
+  const summary = await dailyUsage(db, userId);
   const managed = config.managedAi;
   return {
     runs: summary.runs,
@@ -267,11 +305,11 @@ export interface ResolveOptions extends UsageContext {
  * environment/command configuration so hosted SaaS works without local setup.
  * Returns null when the caller should fall back to its existing legacy path.
  */
-export function resolveAiForRun(opts: ResolveOptions): ResolvedAi | null {
+export async function resolveAiForRun(opts: ResolveOptions): Promise<ResolvedAi | null> {
   const { db, config, userId, repoId, driftId, stage } = opts;
-  const settings = getWorkspaceAiSettings(db, userId);
+  const settings = await getWorkspaceAiSettings(db, userId);
   const managed = config.managedAi;
-  const credential = getByokCredential(db, config.secret, userId, repoId);
+  const credential = await getByokCredential(db, config.secret, userId, repoId);
 
   let mode: AiMode | null = settings.mode;
   if (mode === null) {
@@ -305,7 +343,7 @@ export function resolveAiForRun(opts: ResolveOptions): ResolvedAi | null {
   }
 
   if (!managed) throw new Error('Inifore-managed AI is not configured on this server (set INIFORE_MANAGED_AI_API_KEY)');
-  enforceManagedLimits(db, config, userId);
+  await enforceManagedLimits(db, config, userId);
   const model = settings.managedModel && settings.managedModel.length > 0 ? settings.managedModel : managed.model;
   const adapter = createProviderAdapter({
     provider: managed.provider,
@@ -334,8 +372,8 @@ function withUsageRecording(
   ctx: UsageContext & { mode: 'managed' | 'byok'; provider: string; model: string },
 ): ModelAdapter {
   const managed = config.managedAi;
-  return new UsageRecordingAdapter(adapter, (usage) => {
-    recordAiUsage(db, {
+  return new UsageRecordingAdapter(adapter, async (usage) => {
+    await recordAiUsage(db, {
       ...ctx,
       usage,
       costUsd: ctx.mode === 'managed' && managed ? estimateCost(managed, usage) : 0,
@@ -369,12 +407,12 @@ export class RateLimiter {
 }
 
 /** Generates an Inifore API key; the raw value is returned once, only its hash is stored. */
-export function createApiKey(db: Database, input: {
+export async function createApiKey(db: Database, input: {
   userId: string;
   name: string;
   scopes: readonly string[];
   expiresAt?: string | null;
-}): { id: string; rawKey: string; prefix: string; scopes: string[]; createdAt: string; expiresAt: string | null } {
+}): Promise<{ id: string; rawKey: string; prefix: string; scopes: string[]; createdAt: string; expiresAt: string | null }> {
   const name = input.name.trim();
   if (name.length === 0 || name.length > 100) throw new Error('key name is required (max 100 characters)');
   const scopes = input.scopes.length > 0 ? [...new Set(input.scopes)].filter((s) => s === 'read' || s === 'write') : ['read'];
@@ -383,18 +421,19 @@ export function createApiKey(db: Database, input: {
   const id = newId('key');
   const createdAt = nowIso();
   const expiresAt = input.expiresAt ?? null;
-  db.prepare(`
-    INSERT INTO api_keys (id, user_id, name, prefix, key_hash, scopes, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, input.userId, name, 'dl_live_', hashToken(rawKey), JSON.stringify(scopes), createdAt, expiresAt);
+  await db.run(
+    `INSERT INTO api_keys (id, user_id, name, prefix, key_hash, scopes, created_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [id, input.userId, name, 'dl_live_', hashToken(rawKey), JSON.stringify(scopes), createdAt, expiresAt],
+  );
   return { id, rawKey, prefix: 'dl_live_', scopes, createdAt, expiresAt };
 }
 
-export function listApiKeys(db: Database, userId: string): Array<{
+export async function listApiKeys(db: Database, userId: string): Promise<Array<{
   id: string; name: string; prefix: string; scopes: string[]; createdAt: string;
   lastUsedAt: string | null; expiresAt: string | null; revokedAt: string | null;
-}> {
-  const rows = db.prepare('SELECT * FROM api_keys WHERE user_id = ? ORDER BY created_at DESC').all(userId);
+}>> {
+  const rows = await db.all('SELECT * FROM api_keys WHERE user_id = $1 ORDER BY created_at DESC', [userId]);
   return rows.filter(isRecord).map((row) => ({
     id: String(row['id']),
     name: String(row['name']),
@@ -415,29 +454,33 @@ function parseScopes(raw: unknown): string[] {
   } catch { return ['read']; }
 }
 
-export function revokeApiKey(db: Database, userId: string, id: string): boolean {
-  const res = db.prepare('UPDATE api_keys SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL')
-    .run(nowIso(), id, userId);
+export async function revokeApiKey(db: Database, userId: string, id: string): Promise<boolean> {
+  const res = await db.run(
+    'UPDATE api_keys SET revoked_at = $1 WHERE id = $2 AND user_id = $3 AND revoked_at IS NULL',
+    [nowIso(), id, userId],
+  );
   return res.changes > 0;
 }
 
-export function rotateApiKey(db: Database, userId: string, id: string, expiresAt?: string | null): { rawKey: string; id: string } | null {
-  const row = db.prepare('SELECT * FROM api_keys WHERE id = ? AND user_id = ? AND revoked_at IS NULL').get(id, userId);
+export async function rotateApiKey(db: Database, userId: string, id: string, expiresAt?: string | null): Promise<{ rawKey: string; id: string } | null> {
+  const row = await db.get('SELECT * FROM api_keys WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL', [id, userId]);
   if (!isRecord(row)) return null;
   const rawKey = `dl_live_${randomToken(32)}`;
-  db.prepare('UPDATE api_keys SET key_hash = ?, created_at = ?, expires_at = ?, revoked_at = NULL WHERE id = ? AND user_id = ?')
-    .run(hashToken(rawKey), nowIso(), expiresAt ?? null, id, userId);
+  await db.run(
+    'UPDATE api_keys SET key_hash = $1, created_at = $2, expires_at = $3, revoked_at = NULL WHERE id = $4 AND user_id = $5',
+    [hashToken(rawKey), nowIso(), expiresAt ?? null, id, userId],
+  );
   return { id: String(row['id']), rawKey };
 }
 
-export function apiKeyAuth(db: Database, rawKey: string | null, requiredScope: 'read' | 'write' = 'read'): { userId: string; keyId: string; scopes: string[] } | null {
+export async function apiKeyAuth(db: Database, rawKey: string | null, requiredScope: 'read' | 'write' = 'read'): Promise<{ userId: string; keyId: string; scopes: string[] } | null> {
   if (!rawKey || !rawKey.startsWith('dl_live_')) return null;
-  const row = db.prepare('SELECT * FROM api_keys WHERE key_hash = ?').get(hashToken(rawKey));
+  const row = await db.get('SELECT * FROM api_keys WHERE key_hash = $1', [hashToken(rawKey)]);
   if (!isRecord(row)) return null;
   if (row['revoked_at'] !== null) return null;
   if (row['expires_at'] !== null && String(row['expires_at']) <= nowIso()) return null;
   const scopes = parseScopes(row['scopes']);
   if (!scopes.includes(requiredScope) && !scopes.includes('write')) return null;
-  db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(nowIso(), String(row['id']));
+  await db.run('UPDATE api_keys SET last_used_at = $1 WHERE id = $2', [nowIso(), String(row['id'])]);
   return { userId: String(row['user_id']), keyId: String(row['id']), scopes };
 }

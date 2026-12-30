@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Database, DriftRow, InvestigationRow, RepoRow } from '../db.ts';
 import type { WebConfig } from '../config.ts';
-import { newId, nowIso } from '../db.ts';
+import { beginInvestigation, finishInvestigation, nowIso } from '../db.ts';
 import { runAgentCommand } from '../../agent/invoke.ts';
 import {
   buildInvestigationPacket,
@@ -60,7 +60,7 @@ export async function investigateDrift(
   deps: InvestigateDeps,
   drift: DriftRow,
   repo: RepoRow,
-  report: (progress: number, message: string) => void,
+  report: (progress: number, message: string) => void | Promise<void>,
 ): Promise<InvestigateResult> {
   const { db, config } = deps;
   const agentCmd = deps.agentCmd ?? repo.agent_cmd ?? config.agentCmd;
@@ -68,21 +68,11 @@ export async function investigateDrift(
   if (!event) throw new Error('stored drift event is malformed');
   const impacts = parseImpacts(drift.impacts);
 
-  const existing = db.prepare('SELECT * FROM investigations WHERE drift_id = ?').get(drift.id);
-  const investigationId = existing ? String(existing.id) : newId('inv');
-  const createdAt = existing ? String(existing.created_at) : nowIso();
-  if (existing) {
-    db.prepare(`
-      UPDATE investigations SET status = 'running', error = NULL, started_at = ?, finished_at = NULL,
-        decision = NULL, classification = NULL, confidence = NULL, summary = NULL, impacted_files = '[]', verified_locations = '[]'
-      WHERE id = ?
-    `).run(nowIso(), investigationId);
-  } else {
-    db.prepare(`
-      INSERT INTO investigations (id, drift_id, repo_id, user_id, status, impacted_files, verified_locations, created_at, started_at)
-      VALUES (?, ?, ?, ?, 'running', '[]', '[]', ?, ?)
-    `).run(investigationId, drift.id, repo.id, repo.user_id, createdAt, nowIso());
-  }
+  const { id: investigationId, createdAt } = await beginInvestigation(db, {
+    driftId: drift.id,
+    repoId: repo.id,
+    userId: repo.user_id,
+  });
   const dir = join(config.dataDir, 'runs', repo.id, drift.id);
   await mkdir(dir, { recursive: true });
   const packetPath = join(dir, 'packet.json');
@@ -100,7 +90,7 @@ export async function investigateDrift(
   const reasons: string[] = [];
 
   if (deps.ai) {
-    report(20, 'hosted AI is classifying the change');
+    await report(20, 'hosted AI is classifying the change');
     const prompt = [
       ...packet.instructions,
       'Return ONLY the decision JSON object, with no markdown fences or commentary.',
@@ -121,12 +111,12 @@ export async function investigateDrift(
       const unwrapped = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
       decision = parseDecision(unwrapped);
       durationMs = Date.now() - Date.parse(createdAt);
-      report(70, 'validating the agent decision');
+      await report(70, 'validating the agent decision');
     } catch (error) {
       reasons.push(`Hosted AI investigation failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300)}`);
     }
   } else if (agentCmd) {
-    report(20, 'agent is reading the repository');
+    await report(20, 'agent is reading the repository');
     const prompt = [
       'Read the investigation packet and determine whether this provider change affects the repository.',
       `Packet: ${packetPath}`,
@@ -139,7 +129,7 @@ export async function investigateDrift(
     agentExit = run.exit;
     timedOut = run.timedOut;
     durationMs = run.durationMs;
-    report(70, 'validating the agent decision');
+    await report(70, 'validating the agent decision');
     try {
       decision = parseDecision(await readFile(decisionPath, 'utf8'));
     } catch {
@@ -183,28 +173,22 @@ export async function investigateDrift(
   };
   await writeFile(metaPath, `${JSON.stringify(runMeta, null, 2)}\n`, 'utf8');
 
-  db.prepare(`
-    UPDATE investigations SET status = ?, classification = ?, confidence = ?, summary = ?,
-      impacted_files = ?, decision = ?, packet_path = ?, log_path = ?, run_meta = ?,
-      verified_locations = ?, error = ?, finished_at = ?
-    WHERE id = ?
-  `).run(
+  await finishInvestigation(db, investigationId, {
     status,
-    normalized.classification,
-    normalized.confidence,
-    normalized.summary,
-    JSON.stringify(normalized.impactedFiles),
-    JSON.stringify(normalized),
+    classification: normalized.classification,
+    confidence: normalized.confidence,
+    summary: normalized.summary,
+    impactedFiles: JSON.stringify(normalized.impactedFiles),
+    decision: JSON.stringify(normalized),
     packetPath,
-    decision ? logPath : null,
-    JSON.stringify(runMeta),
-    JSON.stringify(verified),
-    decision ? (timedOut ? 'agent timed out but produced a valid decision' : null) : (reasons[0] ?? null),
-    nowIso(),
-    investigationId,
-  );
+    logPath: decision ? logPath : null,
+    runMeta: JSON.stringify(runMeta),
+    verifiedLocations: JSON.stringify(verified),
+    error: decision ? (timedOut ? 'agent timed out but produced a valid decision' : null) : (reasons[0] ?? null),
+    finishedAt: nowIso(),
+  });
 
-  report(95, 'recording investigation');
+  await report(95, 'recording investigation');
   return {
     investigationId,
     status,

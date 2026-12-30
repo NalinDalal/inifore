@@ -32,7 +32,7 @@ export async function gatherDrift(
     return {
       ok: false,
       code: 2,
-      error: 'no sources to watch: run `node src/cli.ts <repo> --out .driftlock` first,\nor add .driftlock/watch.json, or pass --watch=<url>',
+      error: 'no sources to watch: run `node src/cli.ts <repo> --out .inifore` first,\nor add .inifore/watch.json, or pass --watch=<url>',
     };
   }
 

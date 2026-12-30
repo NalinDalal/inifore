@@ -30,7 +30,7 @@ function sourcesFor(provider: ProviderUsage): WatchSource[] {
   return out;
 }
 
-/** Reads `.driftlock/watch.json`, an explicit list of URLs to poll. */
+/** Reads `.inifore/watch.json`, an explicit list of URLs to poll. */
 export function parseWatchFile(text: string | null): WatchSource[] {
   if (!text) return [];
   let parsed: unknown;

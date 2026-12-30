@@ -11,8 +11,8 @@ import type { ProofReport } from '../agent/prove.ts';
  * here so neither side trusts the other's JSON.
  */
 export const RUNNER_JOB_VERSION = 1;
-export const RUNNER_SIGNATURE_HEADER = 'x-driftlock-signature';
-export const RUNNER_JOB_HEADER = 'x-driftlock-job';
+export const RUNNER_SIGNATURE_HEADER = 'x-inifore-signature';
+export const RUNNER_JOB_HEADER = 'x-inifore-job';
 /** How long a dispatched job token stays valid. Callbacks after this are refused. */
 export const RUNNER_JOB_TTL_MS = 2 * 60 * 60 * 1000;
 export const RUNNER_SIGNATURE_PREFIX = 'sha256=';

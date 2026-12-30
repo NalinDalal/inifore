@@ -19,7 +19,7 @@ function parseArgs(argv: readonly string[]): CliArgs {
     repo: resolve(positional[0] ?? '.'),
     outDir: outIndex >= 0 && outValue && !outValue.startsWith('--')
       ? resolve(outValue)
-      : join(resolve(positional[0] ?? '.'), '.driftlock'),
+      : join(resolve(positional[0] ?? '.'), '.inifore'),
     quiet: argv.includes('--quiet'),
   };
 }
