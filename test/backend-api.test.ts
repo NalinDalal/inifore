@@ -3,15 +3,16 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createBackendHandler } from '../src/backend/api.ts';
 import { loadConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import type { Database } from '../src/backend/db.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 import { createApiKey } from '../src/backend/ai/credentials.ts';
 
-function seed(db: ReturnType<typeof openDatabase>): { key1: string; key2: string; writeKey: string } {
+async function seed(db: Database): Promise<{ key1: string; key2: string; writeKey: string }> {
   const now = new Date().toISOString();
-  db.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('u1', 'u1', now);
-  db.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('u2', 'u2', now);
-  db.prepare(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
-    VALUES ('r1', 'u1', 'github', 'o', 'r', 'o/r', '/tmp/ws', 'main', 1, ?)`).run(now);
+  await db.run('INSERT INTO users (id, login, created_at) VALUES ($1, $2, $3)', ['u1', 'u1', now]);
+  await db.run('INSERT INTO users (id, login, created_at) VALUES ($1, $2, $3)', ['u2', 'u2', now]);
+  await db.run(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
+    VALUES ('r1', 'u1', 'github', 'o', 'r', 'o/r', '/tmp/ws', 'main', TRUE, $1)`, [now]);
   const payload = JSON.stringify({
     id: 'Stripe:spec#old..new', provider: 'Stripe', sourceId: 'Stripe:spec', sourceKind: 'spec', signal: 'spec',
     detectedAt: now, status: 'new', summary: 'Stripe: 1 breaking',
@@ -25,19 +26,20 @@ function seed(db: ReturnType<typeof openDatabase>): { key1: string; key2: string
     contract: { file: 'src/api/users.ts', line: 12, source: 'property-access', provider: 'Stripe', target: 'https://api.stripe.com/v1/customers/1', snippet: 'body.username', fields: [] },
     field: { path: 'username', type: 'unknown', line: 12 }, confidence: 'exact',
   }]);
-  db.prepare(`INSERT INTO drift_events (id, repo_id, user_id, provider, event_key, source_id, source_kind, summary, severity, detected_at, payload, impacts, created_at)
-    VALUES ('d1', 'r1', 'u1', 'Stripe', 'k1', 'Stripe:spec', 'spec', 'Stripe: 1 breaking', 'breaking', ?, ?, ?, ?)`)
-    .run(now, payload, impacts, now);
+  await db.run(`INSERT INTO drift_events (id, repo_id, user_id, provider, event_key, source_id, source_kind, summary, severity, detected_at, payload, impacts, created_at)
+    VALUES ('d1', 'r1', 'u1', 'Stripe', 'k1', 'Stripe:spec', 'spec', 'Stripe: 1 breaking', 'breaking', $1, $2, $3, $4)`,
+    [now, payload, impacts, now]);
   return {
-    key1: createApiKey(db, { userId: 'u1', name: 'owner', scopes: ['read'] }).rawKey,
-    key2: createApiKey(db, { userId: 'u2', name: 'other', scopes: ['read'] }).rawKey,
-    writeKey: createApiKey(db, { userId: 'u1', name: 'writer', scopes: ['write'] }).rawKey,
+    key1: (await createApiKey(db, { userId: 'u1', name: 'owner', scopes: ['read'] })).rawKey,
+    key2: (await createApiKey(db, { userId: 'u2', name: 'other', scopes: ['read'] })).rawKey,
+    writeKey: (await createApiKey(db, { userId: 'u1', name: 'writer', scopes: ['write'] })).rawKey,
+    otherWriteKey: (await createApiKey(db, { userId: 'u2', name: 'other-writer', scopes: ['write'] })).rawKey,
   };
 }
 
 async function start() {
-  const db = openDatabase(':memory:');
-  const keys = seed(db);
+  const db = await openTestDatabase();
+  const keys = await seed(db);
   const config = loadConfig({
     DRIFTLOCK_SECRET: 'backend-api-test-secret',
     DRIFTLOCK_PUBLIC_URL: 'http://127.0.0.1:3000',
@@ -57,7 +59,7 @@ async function start() {
     ...keys,
     async stop() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      db.close();
+      await db.close();
     },
   };
 }
@@ -110,7 +112,7 @@ test('backend repo detail exposes discovery summary and active job without inter
   const h = await start();
   try {
     const now = new Date().toISOString();
-    h.db.prepare('INSERT INTO repo_kv (repo_id, key, value, updated_at) VALUES (?, ?, ?, ?)').run(
+    await h.db.run('INSERT INTO repo_kv (repo_id, key, value, updated_at) VALUES ($1, $2, $3, $4)', [
       'r1', 'discovery-status', JSON.stringify({
         at: now,
         providers: ['Stripe'],
@@ -118,9 +120,9 @@ test('backend repo detail exposes discovery summary and active job without inter
         unresolved: [{ provider: 'Acme', reason: 'no automatic source' }],
         warnings: ['version not pinned'],
       }), now,
-    );
-    h.db.prepare(`INSERT INTO jobs (id, user_id, type, status, progress, message, payload, attempt, max_attempts, created_at, updated_at)
-      VALUES ('job_active', 'u1', 'sync_repo', 'running', 50, 'scanning', ?, 1, 3, ?, ?)`).run(JSON.stringify({ repoId: 'r1' }), now, now);
+    ]);
+    await h.db.run(`INSERT INTO jobs (id, user_id, type, status, progress, message, payload, attempt, max_attempts, created_at, updated_at)
+      VALUES ('job_active', 'u1', 'sync_repo', 'running', 50, 'scanning', $1, 1, 3, $2, $3)`, [JSON.stringify({ repoId: 'r1' }), now, now]);
     const res = await fetch(`${h.base}/api/v1/repos/r1`, { headers: { authorization: `Bearer ${h.key1}` } });
     assert.equal(res.status, 200);
     const body = await res.json();
@@ -243,5 +245,52 @@ test('backend allows CORS preflight only from the dev frontend origin', async ()
       headers: { origin: 'http://evil.example.com', 'access-control-request-method': 'GET' },
     });
     assert.equal(evil.headers.get('access-control-allow-origin'), null);
+  } finally { await h.stop(); }
+});
+
+test('backend scan requires a valid API key', async () => {
+  const h = await start();
+  try {
+    const res = await fetch(`${h.base}/api/v1/scan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ repository: 'o/r' }) });
+    assert.equal(res.status, 401);
+  } finally { await h.stop(); }
+});
+
+test('backend scan rejects a repository not owned by the key owner', async () => {
+  const h = await start();
+  try {
+    const res = await fetch(`${h.base}/api/v1/scan`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${h.otherWriteKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ repository: 'o/r' }),
+    });
+    assert.equal(res.status, 404);
+  } finally { await h.stop(); }
+});
+
+test('backend scan rejects a missing repository', async () => {
+  const h = await start();
+  try {
+    const res = await fetch(`${h.base}/api/v1/scan`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${h.writeKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ repository: 'missing/repo' }),
+    });
+    assert.equal(res.status, 404);
+  } finally { await h.stop(); }
+});
+
+test('backend scan queues sync for an owned repository', async () => {
+  const h = await start();
+  try {
+    const res = await fetch(`${h.base}/api/v1/scan`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${h.writeKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ repository: 'o/r' }),
+    });
+    assert.equal(res.status, 202);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.queued, true);
   } finally { await h.stop(); }
 });

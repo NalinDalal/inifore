@@ -2,21 +2,35 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import type { Database } from './db.ts';
-import { getInvestigationForDrift, getPullRequestForDrift, getRemediationForDrift, listRepoSources as listSources, newId, nowIso, setUserAgentCmd, userSettings } from './db.ts';
+import type { Database, JobRow } from './db.ts';
+import {
+  deleteRepoSource,
+  getInvestigationForDrift,
+  getPullRequestByIdForUser,
+  getPullRequestForDrift,
+  getRemediationForDrift,
+  listRepoSources as listSources,
+  removeRepoForUser,
+  setRepoMonitoring,
+  setUserAgentCmd,
+  updateRepoSettings,
+  upsertRepoSource,
+  userSettings,
+} from './db.ts';
 import type { WebConfig } from './config.ts';
 import { githubAppReady, managedAiReady, runnerModeEnabled } from './config.ts';
 import { appendSetCookie, assertAllowedOrigin, HttpError, parseCookies, redirect, Router, securityHeaders, sendJson, sendText, serializeCookie } from './http.ts';
 import { createApiAuth } from './apiAuth.ts';
-import { agentConfiguredFor, createAppContext, parseDriftFilter, parseResult } from './routes/context.ts';
+import { agentConfiguredFor, createAppContext, evaluateHealth, parseDriftFilter, parseResult } from './routes/context.ts';
+import { errorFields, isDatabaseAvailabilityError, backendLog, type OpsLogger } from './opsLog.ts';
 import { createAiSettingsHelpers, registerAiSettingsRoutes } from './routes/aiSettings.ts';
 import { registerGithubWebhookRoutes, syncInstallations, upsertInstallation } from './routes/github.ts';
 import { upsertRepo } from './routes/github.ts';
 import { enqueueJob } from './jobs.ts';
-import { activeJobFor } from './queries.ts';
+import { activeJobFor, activeJobForTarget } from './queries.ts';
 import { loadInventory } from '../store.ts';
 import { expandHomePath, git, isGitRepo, readWorkspaceFile } from './workspaces.ts';
-import { sourceRowId } from './pipeline/shared.ts';
+import { kvDelete, kvGet, kvSet, parseImpacts, sourceRowId } from './pipeline/shared.ts';
 import { authorizeUrl, exchangeOAuthCode, fetchInstallationRepos, fetchProfile, fetchUserInstallations, installUrl } from './github.ts';
 import type { GithubInstallation, GithubRepoSummary } from './github.ts';
 import { authFromRequest, clearOAuthStateCookie, createSession, destroySession, ensureLocalUser, oauthTokenFor, readOAuthStateCookie, setOAuthStateCookie, setSessionCookie, upsertGithubUser, userById } from './auth.ts';
@@ -33,7 +47,6 @@ import {
   repoSummaries,
 } from './queries.ts';
 import type { DriftListItem, RepoSummary } from './queries.ts';
-import { parseImpacts } from './pipeline/shared.ts';
 import { driftChangeLine, driftHeadline } from '../shared/changeText.ts';
 
 export type BackendHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
@@ -47,7 +60,7 @@ function repoDto(summary: RepoSummary): Record<string, unknown> {
     fullName: repo.full_name,
     source: repo.source,
     defaultBranch: repo.default_branch ?? 'main',
-    monitoring: repo.monitoring === 1,
+    monitoring: repo.monitoring,
     lastSyncedAt: repo.last_synced_at,
     lastSyncStatus: repo.last_sync_status,
     lastSyncError: repo.last_sync_error,
@@ -77,7 +90,7 @@ function driftListDto(item: DriftListItem): Record<string, unknown> {
   };
 }
 
-function jobDto(job: ReturnType<typeof recentJobs>[number]): Record<string, unknown> {
+function jobDto(job: JobRow): Record<string, unknown> {
   return {
     id: job.id,
     type: job.type,
@@ -107,12 +120,18 @@ function parseRecord(text: string | null): Record<string, unknown> | null {
 export interface BackendDeps {
   db: Database;
   config: WebConfig;
+  /** Structured operational logger; defaults to the backend logger. */
+  log?: OpsLogger;
+  /** Reports whether a shutdown drain has begun; defaults to never. */
+  isShuttingDown?: () => boolean;
 }
 
 export function createBackendHandler(deps: BackendDeps): BackendHandler {
   const { db, config } = deps;
+  const log = deps.log ?? backendLog;
+  const isShuttingDown = deps.isShuttingDown ?? ((): boolean => false);
   const router = new Router();
-  const ctx = createAppContext(db, config);
+  const ctx = createAppContext(db, config, { log, isShuttingDown });
   const { requireApi, readApiSecured } = createApiAuth(db, config);
   const aiHelpers = createAiSettingsHelpers(ctx);
   const githubReady = githubAppReady(config);
@@ -123,32 +142,14 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     localReposEnabled: config.allowLocalRepos,
   });
 
-  function activeJobForTarget(userId: string, key: 'repoId' | 'driftId', value: string): {
-    id: string; type: string; status: string; progress: number; message: string;
-  } | null {
-    const row = db.prepare(`
-      SELECT id, type, status, progress, message FROM jobs
-      WHERE user_id = ? AND status IN ('queued','running') AND json_extract(payload, '$.${key}') = ?
-      ORDER BY created_at DESC LIMIT 1
-    `).get(userId, value) as { id?: unknown; type?: unknown; status?: unknown; progress?: unknown; message?: unknown } | undefined;
-    if (!row || typeof row.id !== 'string') return null;
-    return {
-      id: row.id,
-      type: String(row.type ?? ''),
-      status: String(row.status ?? ''),
-      progress: Number(row.progress ?? 0),
-      message: String(row.message ?? ''),
-    };
-  }
-
-  function discoverySummaryFor(repoId: string): {
+  async function discoverySummaryFor(repoId: string): Promise<{
     providers: string[];
     selected: Array<{ provider: string; kind: string; label: string; resolution: string; origin: string; url: string; version: string | null }>;
     unresolved: Array<{ provider: string; reason: string }>;
     warnings: string[];
-  } | null {
-    const row = db.prepare("SELECT value FROM repo_kv WHERE repo_id = ? AND key = 'discovery-status'").get(repoId) as { value?: unknown } | undefined;
-    const parsed = row && typeof row.value === 'string' ? parseRecord(row.value) : null;
+  } | null> {
+    const value = await kvGet(db, repoId, 'discovery-status');
+    const parsed = value !== null ? parseRecord(value) : null;
     if (!parsed) return null;
     const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
     const selected = Array.isArray(parsed['selected'])
@@ -176,25 +177,31 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     };
   }
 
-  router.get('/api/v1/healthz', (_req, res) => {
-    sendJson(res, 200, {
-      ok: true, service: 'inifore-backend', apiVersion: 1,
-      githubApp: githubReady, managedAiReady: managedAiReady(config), localAuthEnabled: config.allowLocalAuth,
+  router.get('/api/v1/healthz', async (_req, res) => {
+    // Bounded readiness probe: 200 only when PostgreSQL is reachable and the
+    // schema is present; outages and shutdown answer 503 with a reason.
+    const health = await evaluateHealth(db, { shuttingDown: isShuttingDown() });
+    sendJson(res, health.status, {
+      ...health.body,
+      githubApp: githubReady,
+      managedAiReady: managedAiReady(config),
+      localAuthEnabled: config.allowLocalAuth,
       localReposEnabled: config.allowLocalRepos,
     });
   });
 
   router.get('/api/v1/dashboard', async (req, res) => {
     const auth = await requireApi(req);
-    const repos = repoSummaries(db, auth.userId);
-    const drift = listDrift(db, auth.userId, { limit: 30 });
+    const repos = await repoSummaries(db, auth.userId);
+    const drift = await listDrift(db, auth.userId, { limit: 30 });
+    const counts = await dashboardCounts(db, auth.userId);
     sendJson(res, 200, {
-      counts: dashboardCounts(db, auth.userId),
+      counts,
       repos: repos.map(repoDto),
       attention: drift.map(driftListDto),
       provenFixes: drift.filter((item) => item.remediationStatus === 'proven').slice(0, 5).map(driftListDto),
-      jobs: recentJobs(db, auth.userId, 6).map(jobDto),
-      agentConfigured: agentConfiguredFor(db, config, auth.userId),
+      jobs: (await recentJobs(db, auth.userId, 6)).map(jobDto),
+      agentConfigured: await agentConfiguredFor(db, config, auth.userId),
       githubReady,
       automation: automationInfo(),
     });
@@ -202,14 +209,14 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
 
   router.get('/api/v1/repos', async (req, res) => {
     const auth = await requireApi(req);
-    sendJson(res, 200, { repos: repoSummaries(db, auth.userId).map(repoDto) });
+    sendJson(res, 200, { repos: (await repoSummaries(db, auth.userId)).map(repoDto) });
   });
 
   // Static segment must be registered before /repos/:id, otherwise the
   // parameter route captures "available" as a repository id.
   router.get('/api/v1/repos/available', async (req, res) => {
     const auth = await requireApi(req);
-    const token = ctx.oauthTokenForUser(auth.userId);
+    const token = await ctx.oauthTokenForUser(auth.userId);
     if (!githubReady) { sendJson(res, 200, { installations: [], repos: [], githubReady: false, signInRequired: false }); return; }
     if (!token) { sendJson(res, 200, { installations: [], repos: [], githubReady: true, signInRequired: true }); return; }
     const installations = await syncInstallations(db, auth.userId, token);
@@ -227,13 +234,13 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
 
   router.get('/api/v1/repos/:id', async (req, res, routeCtx) => {
     const auth = await requireApi(req);
-    const summary = repoSummaries(db, auth.userId).find((entry) => entry.repo.id === routeCtx.params.id);
+    const summary = (await repoSummaries(db, auth.userId)).find((entry) => entry.repo.id === routeCtx.params.id);
     if (!summary) throw new HttpError(404, 'repository not found');
-    const sources = listSources(db, summary.repo.id).map((s) => ({
+    const sources = (await listSources(db, summary.repo.id)).map((s) => ({
       id: s.id, provider: s.provider, kind: s.kind, label: s.label, url: s.url, origin: s.origin,
     }));
     const repo = summary.repo;
-    const hasAgentApiKey = Boolean(db.prepare('SELECT 1 FROM repo_kv WHERE repo_id = ? AND key = ?').get(repo.id, 'agent_api_key'));
+    const hasAgentApiKey = (await kvGet(db, repo.id, 'agent_api_key')) !== null;
     // Sanitized settings: non-secret values only; commands and keys are presence flags.
     const settings = {
       testCmd: repo.test_cmd,
@@ -245,13 +252,15 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       hasAgentCmd: Boolean(repo.agent_cmd),
       hasAgentApiKey,
     };
+    const discovery = await discoverySummaryFor(summary.repo.id);
+    const activeJob = await activeJobForTarget(db, auth.userId, 'repoId', summary.repo.id);
     sendJson(res, 200, {
       repo: { ...repoDto(summary), settings },
       settings,
       sources,
-      discovery: discoverySummaryFor(summary.repo.id),
-      activeJob: activeJobForTarget(auth.userId, 'repoId', summary.repo.id),
-      recentChanges: listDrift(db, auth.userId, { repoId: summary.repo.id, limit: 10 }).map(driftListDto),
+      discovery,
+      activeJob,
+      recentChanges: (await listDrift(db, auth.userId, { repoId: summary.repo.id, limit: 10 })).map(driftListDto),
     });
   });
 
@@ -260,12 +269,12 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     const filter = parseDriftFilter(routeCtx.url.searchParams.get('filter'));
     const limitRaw = Number.parseInt(routeCtx.url.searchParams.get('limit') ?? '100', 10);
     const limit = Number.isFinite(limitRaw) ? Math.min(500, Math.max(1, limitRaw)) : 100;
-    sendJson(res, 200, { filter, items: listDrift(db, auth.userId, { filter, limit }).map(driftListDto) });
+    sendJson(res, 200, { filter, items: (await listDrift(db, auth.userId, { filter, limit })).map(driftListDto) });
   });
 
   router.get('/api/v1/changes/:id', async (req, res, routeCtx) => {
     const auth = await requireApi(req);
-    const detail = getDriftDetail(db, auth.userId, routeCtx.params.id);
+    const detail = await getDriftDetail(db, auth.userId, routeCtx.params.id);
     if (!detail) throw new HttpError(404, 'change not found');
     const impacts = await Promise.all(parseImpacts(detail.item.drift.impacts).map(async (impact) => {
       // Prefer the exact field-access line over the receiver binding line; the
@@ -294,20 +303,19 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
         name: String(g.name), passed: g.passed === true, detail: typeof g.detail === 'string' ? g.detail : '',
       }))
       : [];
+    const repoSummary = (await repoSummaries(db, auth.userId)).find((entry) => entry.repo.id === detail.item.repo.id);
+    const repoPayload = repoSummary ? repoDto(repoSummary) : {
+      id: detail.item.repo.id, fullName: detail.item.repo.full_name, source: detail.item.repo.source,
+      defaultBranch: detail.item.repo.default_branch ?? 'main', monitoring: detail.item.repo.monitoring,
+      lastSyncedAt: detail.item.repo.last_synced_at, lastSyncStatus: detail.item.repo.last_sync_status,
+      lastSyncError: detail.item.repo.last_sync_error, providers: [], sources: 0, changes: 0, breaking: 0,
+    };
     sendJson(res, 200, {
       drift: driftListDto(detail.item),
-      repo: (() => {
-        const summary = repoSummaries(db, auth.userId).find((entry) => entry.repo.id === detail.item.repo.id);
-        return summary ? repoDto(summary) : {
-          id: detail.item.repo.id, fullName: detail.item.repo.full_name, source: detail.item.repo.source,
-          defaultBranch: detail.item.repo.default_branch ?? 'main', monitoring: detail.item.repo.monitoring === 1,
-          lastSyncedAt: detail.item.repo.last_synced_at, lastSyncStatus: detail.item.repo.last_sync_status,
-          lastSyncError: detail.item.repo.last_sync_error, providers: [], sources: 0, changes: 0, breaking: 0,
-        };
-      })(),
+      repo: repoPayload,
       deterministic: { impacts },
-      agentConfigured: agentConfiguredFor(db, config, auth.userId),
-      activeJob: activeJobForTarget(auth.userId, 'driftId', detail.item.drift.id),
+      agentConfigured: await agentConfiguredFor(db, config, auth.userId),
+      activeJob: await activeJobForTarget(db, auth.userId, 'driftId', detail.item.drift.id),
       ai: {
         investigation: detail.investigation ? {
           status: detail.investigation.status,
@@ -340,7 +348,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
   router.get('/api/v1/pulls', async (req, res) => {
     const auth = await requireApi(req);
     sendJson(res, 200, {
-      pulls: pullRequestsForUser(db, auth.userId).map((row) => ({
+      pulls: (await pullRequestsForUser(db, auth.userId)).map((row) => ({
         id: row.pr.id,
         number: row.pr.number,
         url: row.pr.url,
@@ -360,10 +368,10 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
 
   router.get('/api/v1/settings', async (req, res) => {
     const auth = await requireApi(req);
-    const data = aiHelpers.aiSettingsData(auth.userId);
+    const data = await aiHelpers.aiSettingsData(auth.userId);
     sendJson(res, 200, {
       githubReady,
-      agentConfigured: agentConfiguredFor(db, config, auth.userId),
+      agentConfigured: await agentConfiguredFor(db, config, auth.userId),
       ai: {
         mode: data.mode,
         managedReady: data.managedReady,
@@ -375,7 +383,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       automation: automationInfo(),
       agent: {
         canEdit: config.allowLocalAuth,
-        hasOverride: config.allowLocalAuth ? userSettings(db, auth.userId).agent_cmd !== null : false,
+        hasOverride: config.allowLocalAuth ? (await userSettings(db, auth.userId)).agent_cmd !== null : false,
         serverConfigured: config.agentCmd !== null,
       },
     });
@@ -387,13 +395,13 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     if (!config.allowLocalAuth) throw new HttpError(403, 'per-account agent commands require local auth');
     const raw = String(body.agentCmd ?? '').trim();
     if (raw.length > 300 || /[\n\r\u0000]/.test(raw)) throw new HttpError(400, 'Agent command must be a single line under 300 characters.');
-    setUserAgentCmd(db, auth.userId, raw.length === 0 ? null : raw);
+    await setUserAgentCmd(db, auth.userId, raw.length === 0 ? null : raw);
     sendJson(res, 200, { ok: true, hasOverride: raw.length > 0 });
   });
 
   router.get('/api/v1/jobs/:id', async (req, res, routeCtx) => {
     const auth = await requireApi(req);
-    const job = jobScoped(db, auth.userId, routeCtx.params.id);
+    const job = await jobScoped(db, auth.userId, routeCtx.params.id);
     if (!job) throw new HttpError(404, 'job not found');
     sendJson(res, 200, {
       id: job.id, type: job.type, status: job.status, progress: job.progress,
@@ -412,26 +420,26 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
   router.post('/api/v1/auth/local', async (req, res) => {
     if (!config.allowLocalAuth) throw new HttpError(404, 'local auth is disabled');
     assertAllowedOrigin(req, [config.publicUrl, config.frontendUrl, ...(config.production ? [] : ['http://127.0.0.1:5173', 'http://localhost:5173'])]);
-    const user = ensureLocalUser(db);
-    const session = createSession(db, user.id);
+    const user = await ensureLocalUser(db);
+    const session = await createSession(db, user.id);
     setSessionCookie(res, session.token, ctx.secure);
     sendJson(res, 200, { ok: true, user: { id: user.id, login: user.login, name: user.name } });
   });
 
-  router.get('/api/v1/auth/bootstrap', (req, res, routeCtx) => {
+  router.get('/api/v1/auth/bootstrap', async (req, res, routeCtx) => {
     const token = routeCtx.url.searchParams.get('token');
     if (!config.bootstrapToken || !token || !constantTimeEqual(config.bootstrapToken, token)) {
       throw new HttpError(404, 'not found');
     }
-    const user = ensureLocalUser(db);
-    const session = createSession(db, user.id);
+    const user = await ensureLocalUser(db);
+    const session = await createSession(db, user.id);
     setSessionCookie(res, session.token, ctx.secure);
     redirect(res, `${frontendBase()}${safeFrontendPath(routeCtx.url.searchParams.get('next'))}`);
   });
 
   router.get('/api/v1/auth/me', async (req, res) => {
     const auth = await requireApi(req);
-    const user = userById(db, auth.userId);
+    const user = await userById(db, auth.userId);
     if (!user) throw new HttpError(404, 'user not found');
     sendJson(res, 200, { user: { id: user.id, login: user.login, name: user.name, avatarUrl: user.avatar_url }, via: auth.viaKey ? 'api-key' : 'session', csrfToken: auth.viaKey ? null : auth.csrfToken });
   });
@@ -465,12 +473,12 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
         redirectUri: `${config.publicUrl}/api/v1/auth/github/callback`,
       });
       const profile = await fetchProfile(token.accessToken);
-      const user = upsertGithubUser(db, profile, encryptSecret(config.secret, token.accessToken));
-      const session = createSession(db, user.id);
+      const user = await upsertGithubUser(db, profile, encryptSecret(config.secret, token.accessToken));
+      const session = await createSession(db, user.id);
       setSessionCookie(res, session.token, ctx.secure);
       redirect(res, `${frontendBase()}${next}`);
     } catch (error) {
-      console.error('[inifore-backend] github oauth failed:', error instanceof Error ? error.message : error);
+      log.error('oauth_failed', 'github oauth failed', { error });
       fail('GitHub sign-in failed. Check the App client configuration.');
     }
   });
@@ -482,8 +490,8 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       if (!supplied || auth.csrfToken === null || !constantTimeEqual(supplied, auth.csrfToken)) {
         throw new HttpError(403, 'invalid CSRF token');
       }
-      const sessionAuth = authFromRequest(db, req, config.secret);
-      if (sessionAuth) destroySession(db, sessionAuth.session.id);
+      const sessionAuth = await authFromRequest(db, req, config.secret);
+      if (sessionAuth) await destroySession(db, sessionAuth.session.id);
       clearSessionCookie(res, ctx.secure);
     }
     sendJson(res, 200, { ok: true });
@@ -501,7 +509,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     if (!/^[A-Za-z0-9._-]+$/.test(owner) || !/^[A-Za-z0-9._-]+$/.test(name)) {
       throw new HttpError(400, 'Invalid repository name.');
     }
-    const token = ctx.oauthTokenForUser(auth.userId);
+    const token = await ctx.oauthTokenForUser(auth.userId);
     if (!token) throw new HttpError(409, 'GitHub sign-in required to connect repositories. Sign in with GitHub first.');
     const installations = await fetchUserInstallations(token);
     let matched: { installation: GithubInstallation; repo: GithubRepoSummary } | null = null;
@@ -512,46 +520,63 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       if (repo) { matched = { installation, repo }; break; }
     }
     if (!matched) throw new HttpError(403, 'That repository is not accessible to your GitHub App installation.');
-    const installationRowId = upsertInstallation(db, auth.userId, matched.installation);
     // An explicit branch override lets a repo connect to a non-default branch
     // without changing repository settings on GitHub.
     const branch = requestedBranch || matched.repo.defaultBranch || 'main';
-    const result = upsertRepo(db, config.dataDir, auth.userId, {
-      source: 'github', installationId: installationRowId,
-      owner: matched.repo.owner, name: matched.repo.name, fullName: matched.repo.fullName,
-      workspace: '', defaultBranch: branch,
+    const result = await db.transaction(async (tx) => {
+      const installationRowId = await upsertInstallation(tx, auth.userId, matched.installation);
+      return upsertRepo(tx, config.dataDir, auth.userId, {
+        source: 'github', installationId: installationRowId,
+        owner: matched.repo.owner, name: matched.repo.name, fullName: matched.repo.fullName,
+        workspace: '', defaultBranch: branch,
+      });
     });
     sendJson(res, result.existed ? 200 : 201, { repoId: result.repoId, existed: result.existed });
+  });
+
+  router.post('/api/v1/scan', async (req, res) => {
+    const auth = await requireApi(req, 'write');
+    const body = await readApiSecured(req, auth);
+    const repository = String(body.repository ?? '').trim();
+    if (!repository || !repository.includes('/')) throw new HttpError(400, 'repository is required (owner/name)');
+    const [owner, name] = repository.split('/');
+    const repoRow = await db.get(
+      'SELECT id FROM repos WHERE user_id = $1 AND owner = $2 AND name = $3 AND removed_at IS NULL',
+      [auth.userId, owner, name],
+    );
+    if (!repoRow) throw new HttpError(404, 'connected repository not found for this account');
+    await enqueueJob(db, { userId: auth.userId, type: 'sync_repo', payload: { repoId: String(repoRow.id) }, dedupeKey: `sync:${repoRow.id}` });
+    sendJson(res, 202, { ok: true, queued: true });
   });
 
   router.post('/api/v1/repos/:id/sync', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     await readApiSecured(req, auth);
-    const repo = ctx.requireRepo(auth.userId, routeCtx.params.id);
-    const enqueued = enqueueJob(db, { userId: auth.userId, type: 'sync_repo', payload: { repoId: repo.id }, dedupeKey: `sync:${repo.id}` });
+    const repo = await ctx.requireRepo(auth.userId, routeCtx.params.id);
+    const enqueued = await enqueueJob(db, { userId: auth.userId, type: 'sync_repo', payload: { repoId: repo.id }, dedupeKey: `sync:${repo.id}` });
     sendJson(res, 202, { jobId: enqueued.id, existing: enqueued.existing });
   });
 
   router.post('/api/v1/repos/:id/monitoring', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     const body = await readApiSecured(req, auth);
-    const repo = ctx.requireRepo(auth.userId, routeCtx.params.id);
+    const repo = await ctx.requireRepo(auth.userId, routeCtx.params.id);
     const monitoring = body.monitoring === '1' || body.monitoring === 'true';
-    db.prepare('UPDATE repos SET monitoring = ? WHERE id = ? AND user_id = ?').run(monitoring ? 1 : 0, repo.id, auth.userId);
+    await setRepoMonitoring(db, auth.userId, repo.id, monitoring);
     sendJson(res, 200, { monitoring });
   });
 
   router.delete('/api/v1/repos/:id', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
-    const repo = ctx.requireRepo(auth.userId, routeCtx.params.id);
-    db.prepare('UPDATE repos SET removed_at = ? WHERE id = ? AND user_id = ?').run(nowIso(), repo.id, auth.userId);
+    const repo = await ctx.requireRepo(auth.userId, routeCtx.params.id);
+    await removeRepoForUser(db, auth.userId, repo.id);
     sendJson(res, 200, { ok: true });
   });
 
   router.post('/api/v1/repos/:id/sources', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     const body = await readApiSecured(req, auth);
-    const repo = ctx.requireRepo(auth.userId, routeCtx.params.id);
+    const repo = await ctx.requireRepo(auth.userId, routeCtx.params.id);
     const url = (body.url ?? '').trim();
     const provider = (body.provider ?? '').trim();
     const kind = body.kind === 'changelog' || body.kind === 'docs' || body.kind === 'release' ? body.kind : 'spec';
@@ -560,26 +585,21 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       throw new HttpError(400, 'A provider name and an http(s) URL are required.');
     }
     const sourceId = sourceRowId(provider, kind, label, repo.id, url);
-    db.prepare(`
-      INSERT INTO repo_sources (id, repo_id, provider, kind, label, url, origin, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'custom', ?)
-      ON CONFLICT(repo_id, url) DO UPDATE SET provider = excluded.provider, kind = excluded.kind, label = excluded.label
-    `).run(sourceId, repo.id, provider, kind, label, url, nowIso());
+    await upsertRepoSource(db, repo.id, { id: sourceId, provider, kind, label, url });
     sendJson(res, 201, { id: sourceId });
   });
 
   router.delete('/api/v1/repos/:id/sources/:sourceId', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
-    const repo = ctx.requireRepo(auth.userId, routeCtx.params.id);
-    const result = db.prepare('DELETE FROM repo_sources WHERE id = ? AND repo_id = ?').run(routeCtx.params.sourceId, repo.id);
-    if (result.changes === 0) throw new HttpError(404, 'source not found');
+    const repo = await ctx.requireRepo(auth.userId, routeCtx.params.id);
+    if (!(await deleteRepoSource(db, repo.id, routeCtx.params.sourceId))) throw new HttpError(404, 'source not found');
     sendJson(res, 200, { ok: true });
   });
 
   router.post('/api/v1/repos/:id/settings', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     const body = await readApiSecured(req, auth);
-    const repo = ctx.requireRepo(auth.userId, routeCtx.params.id);
+    const repo = await ctx.requireRepo(auth.userId, routeCtx.params.id);
     const text = (k: string, max = 500): string | null => {
       const v = (body[k] ?? '').trim();
       return v ? v.slice(0, max) : null;
@@ -598,23 +618,29 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       throw new HttpError(400, 'Provider override must be an http(s) or file:// URL.');
     }
     const agentApiKey = text('agent_api_key', 1000);
-    if (agentApiKey) {
-      const encrypted = encryptSecret(config.secret, agentApiKey);
-      db.prepare(`
-        INSERT INTO repo_kv (repo_id, key, value, updated_at) VALUES (?, 'agent_api_key', ?, ?)
-        ON CONFLICT(repo_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-      `).run(repo.id, encrypted, nowIso());
-    } else {
-      db.prepare('DELETE FROM repo_kv WHERE repo_id = ? AND key = ?').run(repo.id, 'agent_api_key');
-    }
-    db.prepare(`UPDATE repos SET test_cmd = ?, agent_cmd = ?, agent_provider = ?, agent_model = ?, agent_timeout_ms = ?, max_rounds = ?, provider_override = ? WHERE id = ? AND user_id = ?`)
-      .run(text('test_cmd', 300), text('agent_cmd', 500), text('agent_provider', 100), text('agent_model', 200), agentTimeoutMs, maxRounds, providerOverride, repo.id, auth.userId);
+    await db.transaction(async (tx) => {
+      if (agentApiKey) {
+        const encrypted = encryptSecret(config.secret, agentApiKey);
+        await kvSet(tx, repo.id, 'agent_api_key', encrypted);
+      } else {
+        await kvDelete(tx, repo.id, 'agent_api_key');
+      }
+      await updateRepoSettings(tx, auth.userId, repo.id, {
+        test_cmd: text('test_cmd', 300),
+        agent_cmd: text('agent_cmd', 500),
+        agent_provider: text('agent_provider', 100),
+        agent_model: text('agent_model', 200),
+        agent_timeout_ms: agentTimeoutMs,
+        max_rounds: maxRounds,
+        provider_override: providerOverride,
+      });
+    });
     sendJson(res, 200, { ok: true });
   });
 
   router.get('/api/v1/repos/:id/endpoints', async (req, res, routeCtx) => {
     const auth = await requireApi(req);
-    const repo = ctx.requireRepo(auth.userId, routeCtx.params.id);
+    const repo = await ctx.requireRepo(auth.userId, routeCtx.params.id);
     const q = (routeCtx.url.searchParams.get('q') ?? '').trim().slice(0, 200);
     if (!q) { sendJson(res, 200, { q, total: 0, results: [] }); return; }
     const inventory = await loadInventory(join(config.dataDir, 'runs', repo.id)) ?? await loadInventory(repo.workspace);
@@ -634,42 +660,42 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
   router.post('/api/v1/changes/:id/investigate', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     await readApiSecured(req, auth);
-    const drift = ctx.requireDrift(auth.userId, routeCtx.params.id);
-    if (!agentConfiguredFor(db, config, auth.userId)) {
+    const drift = await ctx.requireDrift(auth.userId, routeCtx.params.id);
+    if (!(await agentConfiguredFor(db, config, auth.userId))) {
       throw new HttpError(409, 'No AI provider is configured. Add BYOK or managed AI in Settings before investigating.');
     }
-    const existing = activeJobFor(db, auth.userId, 'investigate', 'driftId', drift.id);
+    const existing = await activeJobFor(db, auth.userId, 'investigate', 'driftId', drift.id);
     if (existing) { sendJson(res, 200, { jobId: existing.id, existing: true }); return; }
-    const enqueued = enqueueJob(db, { userId: auth.userId, type: 'investigate', payload: { driftId: drift.id }, dedupeKey: `investigate:${drift.id}` });
+    const enqueued = await enqueueJob(db, { userId: auth.userId, type: 'investigate', payload: { driftId: drift.id }, dedupeKey: `investigate:${drift.id}` });
     sendJson(res, 202, { jobId: enqueued.id, existing: false });
   });
 
   router.post('/api/v1/changes/:id/remediate', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     await readApiSecured(req, auth);
-    const drift = ctx.requireDrift(auth.userId, routeCtx.params.id);
-    const investigation = getInvestigationForDrift(db, drift.id);
+    const drift = await ctx.requireDrift(auth.userId, routeCtx.params.id);
+    const investigation = await getInvestigationForDrift(db, drift.id);
     if (!investigation || investigation.classification !== 'affected') {
       throw new HttpError(409, 'Remediation requires an investigation that classified this change as affected.');
     }
-    if (!agentConfiguredFor(db, config, auth.userId)) {
+    if (!(await agentConfiguredFor(db, config, auth.userId))) {
       throw new HttpError(409, 'No AI provider is configured. Add BYOK or managed AI in Settings.');
     }
     const jobType = runnerModeEnabled(config) ? 'dispatch_runner' : 'remediate';
-    const existing = activeJobFor(db, auth.userId, jobType, 'driftId', drift.id);
+    const existing = await activeJobFor(db, auth.userId, jobType, 'driftId', drift.id);
     if (existing) { sendJson(res, 200, { jobId: existing.id, existing: true }); return; }
-    const enqueued = enqueueJob(db, { userId: auth.userId, type: jobType, payload: { driftId: drift.id }, dedupeKey: `remediate:${drift.id}` });
+    const enqueued = await enqueueJob(db, { userId: auth.userId, type: jobType, payload: { driftId: drift.id }, dedupeKey: `remediate:${drift.id}` });
     sendJson(res, 202, { jobId: enqueued.id, existing: false });
   });
 
   router.post('/api/v1/changes/:id/create-pr', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     await readApiSecured(req, auth);
-    const drift = ctx.requireDrift(auth.userId, routeCtx.params.id);
-    const detail = getDriftDetail(db, auth.userId, drift.id);
+    const drift = await ctx.requireDrift(auth.userId, routeCtx.params.id);
+    const detail = await getDriftDetail(db, auth.userId, drift.id);
     const repo = detail?.item.repo;
     if (!repo) throw new HttpError(404, 'repository not found');
-    const remediation = getRemediationForDrift(db, drift.id);
+    const remediation = await getRemediationForDrift(db, drift.id);
     if (!remediation || remediation.status !== 'proven') {
       throw new HttpError(409, 'A pull request requires a proven remediation.');
     }
@@ -677,35 +703,35 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       throw new HttpError(409, 'Connect this repository through GitHub to open a pull request.');
     }
     if (!githubReady) throw new HttpError(503, 'GitHub App is not configured on this server.');
-    const existingPr = getPullRequestForDrift(db, drift.id);
+    const existingPr = await getPullRequestForDrift(db, drift.id);
     if (existingPr && existingPr.status === 'created') {
       sendJson(res, 200, { pullRequest: { id: existingPr.id, number: existingPr.number, url: existingPr.url, branch: existingPr.branch, status: existingPr.status, state: existingPr.state }, existing: true });
       return;
     }
-    const existingJob = activeJobFor(db, auth.userId, 'create_pr', 'driftId', drift.id);
+    const existingJob = await activeJobFor(db, auth.userId, 'create_pr', 'driftId', drift.id);
     if (existingJob) { sendJson(res, 200, { jobId: existingJob.id, existing: true }); return; }
-    const enqueued = enqueueJob(db, { userId: auth.userId, type: 'create_pr', payload: { driftId: drift.id }, dedupeKey: `pr:${drift.id}` });
+    const enqueued = await enqueueJob(db, { userId: auth.userId, type: 'create_pr', payload: { driftId: drift.id }, dedupeKey: `pr:${drift.id}` });
     sendJson(res, 202, { jobId: enqueued.id, existing: false });
   });
 
   router.post('/api/v1/changes/:id/refresh-pr', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     await readApiSecured(req, auth);
-    const drift = ctx.requireDrift(auth.userId, routeCtx.params.id);
-    const pullRequest = getPullRequestForDrift(db, drift.id);
+    const drift = await ctx.requireDrift(auth.userId, routeCtx.params.id);
+    const pullRequest = await getPullRequestForDrift(db, drift.id);
     if (!pullRequest || !pullRequest.number) {
       throw new HttpError(409, 'No pull request to refresh.');
     }
-    const enqueued = enqueueJob(db, { userId: auth.userId, type: 'refresh_pr', payload: { pullRequestId: pullRequest.id }, dedupeKey: `refresh:${pullRequest.id}` });
+    const enqueued = await enqueueJob(db, { userId: auth.userId, type: 'refresh_pr', payload: { pullRequestId: pullRequest.id }, dedupeKey: `refresh:${pullRequest.id}` });
     sendJson(res, 202, { jobId: enqueued.id, existing: enqueued.existing });
   });
 
   router.post('/api/v1/pulls/:id/refresh', async (req, res, routeCtx) => {
     const auth = await requireApi(req, 'write');
     await readApiSecured(req, auth);
-    const row = db.prepare('SELECT id FROM pull_requests WHERE id = ? AND user_id = ?').get(routeCtx.params.id, auth.userId) as { id: string } | undefined;
+    const row = await getPullRequestByIdForUser(db, routeCtx.params.id, auth.userId);
     if (!row) throw new HttpError(404, 'pull request not found');
-    const enqueued = enqueueJob(db, { userId: auth.userId, type: 'refresh_pr', payload: { pullRequestId: String(row.id) }, dedupeKey: `refresh:${String(row.id)}` });
+    const enqueued = await enqueueJob(db, { userId: auth.userId, type: 'refresh_pr', payload: { pullRequestId: row.id }, dedupeKey: `refresh:${row.id}` });
     sendJson(res, 202, { jobId: enqueued.id, existing: enqueued.existing });
   });
 
@@ -721,21 +747,24 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     const send = (event: string, data: unknown): void => {
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
-    const snapshot = (): Array<Record<string, unknown>> => recentJobs(db, auth.userId, 10).map(jobDto);
-    send('snapshot', { jobs: snapshot() });
+    const snapshot = async (): Promise<Array<Record<string, unknown>>> => (await recentJobs(db, auth.userId, 10)).map(jobDto);
+    const initialJobs = await snapshot();
+    send('snapshot', { jobs: initialJobs });
     const seen = new Map<string, string>();
-    for (const job of snapshot()) seen.set(String(job.id), `${job.status}:${job.progress}`);
+    for (const job of initialJobs) seen.set(String(job.id), `${job.status}:${job.progress}`);
     const timer = setInterval(() => {
-      try {
-        for (const job of snapshot()) {
-          const key = `${job.id}`;
-          const sig = `${job.status}:${job.progress}:${job.message}`;
-          if (seen.get(key) !== sig) {
-            seen.set(key, sig);
-            send('job', job);
+      void (async () => {
+        try {
+          for (const job of await snapshot()) {
+            const key = `${job.id}`;
+            const sig = `${job.status}:${job.progress}:${job.message}`;
+            if (seen.get(key) !== sig) {
+              seen.set(key, sig);
+              send('job', job);
+            }
           }
-        }
-      } catch { /* client gone; cleanup via close handler */ }
+        } catch { /* client gone; cleanup via close handler */ }
+      })();
     }, 1000);
     const heartbeat = setInterval(() => { try { res.write(': ping\n\n'); } catch { /* ignore */ } }, 15000);
     const cleanup = (): void => { clearInterval(timer); clearInterval(heartbeat); };
@@ -751,20 +780,20 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
   });
 
   const handleInstallCallback = async (req: IncomingMessage, res: ServerResponse, routeCtx: { url: URL }): Promise<void> => {
-    const auth = authFromRequest(db, req, config.secret);
+    const auth = await authFromRequest(db, req, config.secret);
     if (!auth) { redirect(res, `${config.frontendUrl}/#/login`); return; }
     const raw = routeCtx.url.searchParams.get('installation_id');
     const installationId = raw ? Number.parseInt(raw, 10) : Number.NaN;
     if (!Number.isFinite(installationId)) { redirect(res, `${config.frontendUrl}/#/repos`); return; }
-    const token = oauthTokenFor(db, auth.user.id);
+    const token = await oauthTokenFor(db, auth.user.id);
     if (!token) { redirect(res, `${config.frontendUrl}/#/login`); return; }
     try {
       const installations = await fetchUserInstallations(token);
       const found = installations.find((installation) => installation.id === installationId);
       if (!found) { redirect(res, `${config.frontendUrl}/#/repos`); return; }
-      upsertInstallation(db, auth.user.id, found);
+      await upsertInstallation(db, auth.user.id, found);
     } catch (error) {
-      console.error('[inifore-backend] installation callback failed:', error instanceof Error ? error.message : error);
+      log.error('install_callback_failed', 'github installation callback failed', { error });
     }
     redirect(res, `${config.frontendUrl}/#/repos`);
   };
@@ -786,7 +815,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
     let branch = 'main';
     try { branch = (await git(workspace, ['symbolic-ref', '--short', 'HEAD'])).trim() || 'main'; } catch { /* detached HEAD is fine */ }
     const name = (body.name ?? '').trim() || basename(workspace);
-    const result = upsertRepo(db, config.dataDir, auth.userId, {
+    const result = await upsertRepo(db, config.dataDir, auth.userId, {
       source: 'local', installationId: null, owner: 'local', name, fullName: name, workspace, defaultBranch: branch,
     });
     sendJson(res, result.existed ? 200 : 201, { repoId: result.repoId, existed: result.existed });
@@ -794,7 +823,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
 
   router.get('/api/v1/changes/:id/artifacts/:name', async (req, res, routeCtx) => {
     const auth = await requireApi(req);
-    const drift = ctx.requireDrift(auth.userId, routeCtx.params.id);
+    const drift = await ctx.requireDrift(auth.userId, routeCtx.params.id);
     const allowed = new Set(['packet.json', 'decision.json', 'agent.log', 'run.json']);
     if (!allowed.has(routeCtx.params.name)) throw new HttpError(404, 'artifact not found');
     const path = join(config.dataDir, 'runs', drift.repo_id, drift.id, routeCtx.params.name);
@@ -839,6 +868,16 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
       return;
     }
     const url = new URL(req.url ?? '/', config.publicUrl);
+    // Once shutdown begins, new work is refused while in-flight requests and
+    // the health endpoints keep their bounded drain behavior.
+    if (
+      isShuttingDown()
+      && url.pathname !== '/api/v1/healthz'
+      && url.pathname !== '/healthz'
+    ) {
+      sendJson(res, 503, { error: 'shutting down', status: 'shutting_down' });
+      return;
+    }
     try {
       const match = router.match(req.method ?? 'GET', url.pathname);
       if (!match) throw new HttpError(404, 'route not found');
@@ -854,8 +893,22 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
         sendJson(res, error.status, { error: error.message });
         return;
       }
-      const message = error instanceof Error ? error.message : String(error);
-      console.error('[inifore-backend] request failed:', message);
+      // A database outage is reported as 503 (retryable), never as a generic
+      // 500; everything else stays a 500 with a redacted structured log line.
+      if (isDatabaseAvailabilityError(error)) {
+        log.error('request_failed', 'request failed: database unavailable', {
+          method: req.method ?? 'GET',
+          path: url.pathname,
+          ...errorFields(error),
+        });
+        sendJson(res, 503, { error: 'database unavailable' });
+        return;
+      }
+      log.error('request_failed', 'request failed', {
+        method: req.method ?? 'GET',
+        path: url.pathname,
+        ...errorFields(error),
+      });
       sendJson(res, 500, { error: 'The request failed. The server logged the details.' });
     }
   };

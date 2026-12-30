@@ -2,7 +2,13 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Database, DriftRow, JobRow, RemediationRow, RepoRow } from '../db.ts';
 import type { WebConfig } from '../config.ts';
-import { newId, nowIso } from '../db.ts';
+import {
+  beginRemediation,
+  getInvestigationForDriftForUser,
+  markRemediationVerifying,
+  nowIso,
+  updateJobPayloadAndMessage,
+} from '../db.ts';
 import { ensureWorkspace, gitHead, installationToken } from '../workspaces.ts';
 import { buildRunnerJob, dispatchRunnerJobEndpoint, dispatchRunnerJobGithub } from '../../runner/dispatch.ts';
 import { parseRunnerJob } from '../../runner/protocol.ts';
@@ -39,7 +45,7 @@ export async function dispatchRunnerForDrift(
   drift: DriftRow,
   repo: RepoRow,
   dispatchJob: JobRow,
-  report: (progress: number, message: string) => void,
+  report: (progress: number, message: string) => void | Promise<void>,
 ): Promise<RunnerDispatchResult> {
   const { db, config } = deps;
   const agentCmd = deps.agentCmd ?? repo.agent_cmd ?? config.agentCmd;
@@ -48,26 +54,26 @@ export async function dispatchRunnerForDrift(
   }
   const event = parseChangeEvent(drift.payload);
   if (!event) throw new Error('stored drift event is malformed');
-  const investigationRow = db.prepare('SELECT * FROM investigations WHERE drift_id = ? AND user_id = ?').get(drift.id, drift.user_id);
+  const investigationRow = await getInvestigationForDriftForUser(db, drift.id, drift.user_id);
   if (!investigationRow) throw new Error('investigation has not run');
-  if (String(investigationRow.classification) !== 'affected') {
-    throw new Error(`refusing remediation: classification is ${String(investigationRow.classification ?? 'unknown')}`);
+  if (investigationRow.classification !== 'affected') {
+    throw new Error(`refusing remediation: classification is ${investigationRow.classification ?? 'unknown'}`);
   }
   if (!agentCmd) throw new Error('no remediation agent configured (INIFORE_AGENT_CMD)');
   if (!event.before) throw new Error('event has no before snapshot; compliance baseline is unavailable');
-  const body = evidenceBody(db, repo.id, event.sourceId, event.before.hash);
+  const body = await evidenceBody(db, repo.id, event.sourceId, event.before.hash);
   if (!body) throw new Error('the pre-change evidence body is missing; cannot establish a baseline for proof');
   const impacts = parseImpacts(drift.impacts);
-  const decision = parseJsonRecord(String(investigationRow.decision ?? null));
+  const decision = parseJsonRecord(investigationRow.decision);
   const decisionFiles = Array.isArray(decision?.impactedFiles) ? decision.impactedFiles.filter((v): v is string => typeof v === 'string') : [];
-  const verifiedRows = parseJsonArray(String(investigationRow.verified_locations ?? '[]'));
+  const verifiedRows = parseJsonArray(investigationRow.verified_locations);
   const verifiedFiles = verifiedRows.map((v) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>).path : null)).filter((v): v is string => typeof v === 'string');
   const hintedFiles = [...new Set([...decisionFiles, ...verifiedFiles])];
   if (impacts.length === 0 && hintedFiles.length === 0) {
     throw new Error('no impacted call sites were matched and investigation produced no localized files; refusing speculative remediation');
   }
 
-  report(10, 'reading captured contracts for the runner');
+  await report(10, 'reading captured contracts for the runner');
   let contracts: string;
   try {
     contracts = await readFile(join(syncArtifactsDir(config, repo.id), 'contracts.json'), 'utf8');
@@ -75,12 +81,10 @@ export async function dispatchRunnerForDrift(
     throw new Error('captured contracts are missing; run a sync before remediation');
   }
 
-  report(25, 'pinning the repository revision for the runner');
+  await report(25, 'pinning the repository revision for the runner');
   const workspace = await ensureWorkspace(db, config, repo, false);
   const head = await gitHead(workspace);
   const base = head;
-  const existing = db.prepare('SELECT * FROM remediations WHERE drift_id = ?').get(drift.id);
-  const remediationId = existing ? String(existing.id) : newId('rem');
   const now = nowIso();
   const runMeta = {
     mode: 'runner',
@@ -92,18 +96,15 @@ export async function dispatchRunnerForDrift(
     maxRounds: maxRoundsFor(repo),
     startedAt: now,
   };
-  if (existing) {
-    db.prepare(`
-      UPDATE remediations SET status = 'running', error = NULL, started_at = ?, finished_at = NULL,
-        report = NULL, diff = NULL, changed_files = '[]', agent_cmd = ?, run_meta = ?
-      WHERE id = ?
-    `).run(now, agentCmd, JSON.stringify(runMeta), remediationId);
-  } else {
-    db.prepare(`
-      INSERT INTO remediations (id, drift_id, investigation_id, repo_id, user_id, status, changed_files, created_at, started_at, agent_cmd, run_meta)
-      VALUES (?, ?, ?, ?, ?, 'running', '[]', ?, ?, ?, ?)
-    `).run(remediationId, drift.id, String(investigationRow.id), repo.id, repo.user_id, now, now, agentCmd, JSON.stringify(runMeta));
-  }
+  const { id: remediationId } = await beginRemediation(db, {
+    driftId: drift.id,
+    investigationId: investigationRow.id,
+    repoId: repo.id,
+    userId: repo.user_id,
+    startedAt: now,
+    agentCmd,
+    runMeta: JSON.stringify(runMeta),
+  });
 
   const job = buildRunnerJob({
     jobId: dispatchJob.id,
@@ -129,9 +130,9 @@ export async function dispatchRunnerForDrift(
       trustAgentProof: config.trustAgentProof,
       proofMode: config.proofMode,
       investigation: {
-        classification: (String(investigationRow.classification ?? 'affected') as 'affected'),
-        confidence: (String(investigationRow.confidence ?? 'low') as 'low'),
-        summary: String(investigationRow.summary ?? 'Investigation marked this change as affected.'),
+        classification: investigationRow.classification ?? 'affected',
+        confidence: investigationRow.confidence ?? 'low',
+        summary: investigationRow.summary ?? 'Investigation marked this change as affected.',
         impactedFiles: hintedFiles,
         citations: Array.isArray(decision?.citations) ? decision.citations.filter((v): v is string => typeof v === 'string') : event.citations,
       },
@@ -153,18 +154,15 @@ export async function dispatchRunnerForDrift(
     expiresAt: job.expiresAt,
     runnerJob: job,
   };
-  db.prepare('UPDATE jobs SET payload = ?, message = ? WHERE id = ?')
-    .run(JSON.stringify(payload), 'dispatching to runner', dispatchJob.id);
+  await updateJobPayloadAndMessage(db, dispatchJob.id, JSON.stringify(payload), 'dispatching to runner');
 
-  report(50, 'dispatching the job to an ephemeral runner');
+  await report(50, 'dispatching the job to an ephemeral runner');
   let via: 'endpoint' | 'github';
   if (config.runnerUrl) {
     const response = await dispatchRunnerJobEndpoint({ job, url: config.runnerUrl });
     if (!response.ok) throw new Error(`runner endpoint rejected the job (${response.status}): ${response.body.slice(0, 300)}`);
     via = 'endpoint';
   } else {
-    const target = parseGithubRepo(config.runnerGithubRepo ?? '');
-    if (!target) throw new Error('INIFORE_RUNNER_GITHUB_REPO must be owner/name');
     if (repo.source !== 'github' || !repo.installation_id) {
       throw new Error('GitHub runner dispatch requires a GitHub-connected repository');
     }
@@ -173,17 +171,20 @@ export async function dispatchRunnerForDrift(
     const response = await dispatchRunnerJobGithub({
       job,
       jobUrl,
-      owner: target.owner,
-      repo: target.name,
+      owner: repo.owner,
+      repo: repo.name,
       token,
     });
     if (!response.ok) throw new Error(`GitHub rejected the repository dispatch (${response.status}): ${response.body.slice(0, 300)}`);
     via = 'github';
   }
 
-  db.prepare("UPDATE remediations SET status = 'verifying', run_meta = ? WHERE id = ?")
-    .run(JSON.stringify({ ...runMeta, runner: { jobId: job.jobId, via, dispatchedAt: nowIso(), expiresAt: job.expiresAt } }), remediationId);
-  report(100, 'runner accepted the job; waiting for the signed callback');
+  await markRemediationVerifying(
+    db,
+    remediationId,
+    JSON.stringify({ ...runMeta, runner: { jobId: job.jobId, via, dispatchedAt: nowIso(), expiresAt: job.expiresAt } }),
+  );
+  await report(100, 'runner accepted the job; waiting for the signed callback');
 
   return { remediationId, status: 'verifying', jobId: job.jobId, dispatched: true, via };
 }

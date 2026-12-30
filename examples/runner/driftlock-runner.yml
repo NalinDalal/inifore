@@ -1,8 +1,8 @@
 # DriftLock ephemeral runner workflow.
 #
-# Copy this file into `.github/workflows/driftlock-runner.yml` in the
+# Copy this file into `.github/workflows/inifore-runner.yml` in the
 # repository the control-plane server dispatches jobs to. DriftLock triggers
-# it with a `repository_dispatch` event (type: driftlock-run). The workflow
+# it with a `repository_dispatch` event (type: inifore-run). The workflow
 # checks out the pinned revision, runs the engine on a disposable runner, and
 # the runner posts a signed result back to the server.
 #
@@ -11,18 +11,36 @@
 name: DriftLock runner
 
 on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
   repository_dispatch:
-    types: [driftlock-run]
+    types: [inifore-run]
 
 permissions:
   contents: write
   pull-requests: write
 
 concurrency:
-  group: driftlock-${{ github.event.client_payload.jobId }}
+  group: inifore-${{ github.event.client_payload.jobId }}
   cancel-in-progress: false
 
 jobs:
+  scan:
+    if: github.event_name != 'repository_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Request repository scan
+        env:
+          IF_KEY: ${{ secrets.IF_KEY }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          curl -fsS -X POST "${INIFORE_API_URL:-https://api.inifore.example}/api/v1/scan" \
+            -H "Authorization: Bearer ${IF_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "{\"repository\":\"${GITHUB_REPOSITORY}\"}"
+
   remediate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -40,16 +58,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: NalinDalal/inifore
-          ref: driftlock/mvp-complete
-          path: .driftlock-runner
+          ref: 6ea84e4702b182178fa69639c753155c26e08f86
+          path: .inifore-runner
 
       - name: Keep the engine out of the target repository's git status
-        run: echo ".driftlock-runner/" >> "$GITHUB_WORKSPACE/.git/info/exclude"
+        run: echo ".inifore-runner/" >> "$GITHUB_WORKSPACE/.git/info/exclude"
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       # If the target repository needs dependencies before tests run, add an
       # install step here (for example `npm ci`). DriftLock itself has zero
@@ -61,16 +79,16 @@ jobs:
           DRIFTLOCK_JOB_TOKEN: ${{ github.event.client_payload.jobToken }}
           DRIFTLOCK_PR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node .driftlock-runner/src/runner.ts run-job \
+          node .inifore-runner/src/runner.ts run-job \
             --job-url "$DRIFTLOCK_JOB_URL" \
             --job-token "$DRIFTLOCK_JOB_TOKEN" \
             --workdir "$GITHUB_WORKSPACE" \
-            --result-out "$RUNNER_TEMP/driftlock-result.json"
+            --result-out "$RUNNER_TEMP/inifore-result.json"
 
       - name: Upload the runner result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: driftlock-result
-          path: ${{ runner.temp }}/driftlock-result.json
+          name: inifore-result
+          path: ${{ runner.temp }}/inifore-result.json
           if-no-files-found: ignore
