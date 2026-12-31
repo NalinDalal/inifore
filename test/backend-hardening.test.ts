@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { createBackendHandler } from '../src/backend/api.ts';
-import { loadConfig } from '../src/backend/config.ts';
-import type { Database } from '../src/backend/db.ts';
+import { createBackendHandler } from '../be/src/backend/api.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import type { Database } from '../be/src/backend/db.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
-import { createApiKey, revokeApiKey } from '../src/backend/ai/credentials.ts';
-import { createSession, SESSION_COOKIE } from '../src/backend/auth.ts';
-import { encryptSecret, hashToken } from '../src/backend/crypto.ts';
+import { createApiKey, revokeApiKey } from '../be/src/backend/ai/credentials.ts';
+import { createSession, SESSION_COOKIE } from '../be/src/backend/auth.ts';
+import { encryptSecret, hashToken } from '../be/src/backend/crypto.ts';
 
 const CLIENT_SECRET = 'oauth-client-secret-value';
 const SERVER_SECRET = 'hardening-server-secret';

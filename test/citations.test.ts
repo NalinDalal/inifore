@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { unsupportedCitations } from '../src/backend/pipeline/shared.ts';
-import type { VerifiedLocation } from '../src/backend/pipeline/shared.ts';
+import { unsupportedCitations } from '../be/src/backend/pipeline/shared.ts';
+import type { VerifiedLocation } from '../be/src/backend/pipeline/shared.ts';
 
 const EVIDENCE = ['https://api.example.test/spec.json'];
 
@@ -43,7 +43,7 @@ test('a cited line verifies against any changed field, not only the first', asyn
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const { verifyLocations } = await import('../src/backend/pipeline/shared.ts');
+  const { verifyLocations } = await import('../be/src/backend/pipeline/shared.ts');
   const dir = await mkdtemp(join(tmpdir(), 'inifore-verify-'));
   try {
     await writeFile(join(dir, 'client.ts'), [

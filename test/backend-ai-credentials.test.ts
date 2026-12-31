@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Database } from '../src/backend/db.ts';
-import { loadConfig } from '../src/backend/config.ts';
-import type { WebConfig } from '../src/backend/config.ts';
-import { decryptSecret } from '../src/backend/crypto.ts';
+import type { Database } from '../be/src/backend/db.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import type { WebConfig } from '../be/src/backend/config.ts';
+import { decryptSecret } from '../be/src/backend/crypto.ts';
 import {
   apiKeyAuth,
   createApiKey,
@@ -23,9 +23,9 @@ import {
   saveByokCredential,
   setWorkspaceAiMode,
   usageSummary,
-} from '../src/backend/ai/credentials.ts';
-import { RateLimiter } from '../src/backend/ai/credentials.ts';
-import { testProviderConnection, UsageRecordingAdapter } from '../src/backend/ai/adapters.ts';
+} from '../be/src/backend/ai/credentials.ts';
+import { RateLimiter } from '../be/src/backend/ai/credentials.ts';
+import { testProviderConnection, UsageRecordingAdapter } from '../be/src/backend/ai/adapters.ts';
 import type { ModelAdapter, ModelRequest, ModelResponse } from '../src/agent/model/types.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 

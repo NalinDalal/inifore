@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { discoverRepository, detectApiVersionFromFiles, detectSdksFromPackageJson } from '../src/backend/discovery.ts';
+import { discoverRepository, detectApiVersionFromFiles, detectSdksFromPackageJson } from '../be/src/backend/discovery.ts';
 import type { SourceFile } from '../src/types.ts';
 
 test('detects Stripe SDK version and pinned apiVersion from code', async () => {

@@ -1,5 +1,5 @@
-import { openDatabase, type Database, type JobRow } from '../../src/backend/db.ts';
-import { enqueueJob, startWorker, type JobHandler } from '../../src/backend/jobs.ts';
+import { openDatabase, type Database, type JobRow } from '../../be/src/backend/db.ts';
+import { enqueueJob, startWorker, type JobHandler } from '../../be/src/backend/jobs.ts';
 
 /**
  * Standalone job-worker process used by Phase 2B.5 concurrency verification.

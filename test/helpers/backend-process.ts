@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 /**
  * Shared helpers for tests that spawn the real backend process. Extracted so
  * fresh-install, restart, concurrency and end-to-end suites drive the same
- * production entry point (`src/backend/main.ts`) with identical env hygiene.
+ * production entry point (`be/src/backend/main.ts`) with identical env hygiene.
  *
  * Nothing here touches the three legacy SQLite files; every spawned backend is
  * pointed at a temporary `inifore_test_*` database.
@@ -76,7 +76,7 @@ export interface SpawnedBackend {
 
 export function spawnBackend(env: NodeJS.ProcessEnv, cwd: string = ROOT): SpawnedBackend {
   let logs = '';
-  const child = spawn(process.execPath, ['src/backend/main.ts'], {
+  const child = spawn(process.execPath, ['be/src/backend/main.ts'], {
     cwd,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],

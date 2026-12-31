@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { remediateDrift } from '../src/backend/pipeline/remediate.ts';
+import { remediateDrift } from '../be/src/backend/pipeline/remediate.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => Promise<void>): Promise<void> {

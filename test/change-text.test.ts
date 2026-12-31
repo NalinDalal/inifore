@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanChangeText, driftChangeLine, driftHeadline, isTextChange } from '../src/shared/changeText.ts';
-import type { DriftView } from '../src/backend/models.ts';
+import type { DriftView } from '../be/src/backend/models.ts';
 
 function changelogDrift(): DriftView {
   return {

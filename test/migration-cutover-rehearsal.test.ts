@@ -11,10 +11,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { Client } from 'pg';
 import { migrateSqliteToPostgres, type MigrationReport } from '../scripts/migration/sqliteToPostgres.ts';
-import { csrfFor } from '../src/backend/auth.ts';
-import { decryptSecret, encryptSecret, hashToken } from '../src/backend/crypto.ts';
-import { openDatabase } from '../src/backend/db.ts';
-import { MIGRATION_LOCK_KEY } from '../src/backend/pg.ts';
+import { csrfFor } from '../be/src/backend/auth.ts';
+import { decryptSecret, encryptSecret, hashToken } from '../be/src/backend/crypto.ts';
+import { openDatabase } from '../be/src/backend/db.ts';
+import { MIGRATION_LOCK_KEY } from '../be/src/backend/pg.ts';
 import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
 import { createSourceFixture, insertFixtureRow } from './helpers/sqlite-source-fixture.ts';
 
@@ -107,7 +107,7 @@ async function waitFor(predicate: () => Promise<boolean>, timeoutMs: number, lab
 
 function spawnBackend(env: NodeJS.ProcessEnv, cwd: string): SpawnedBackend {
   let logs = '';
-  const child = spawn(process.execPath, ['src/backend/main.ts'], {
+  const child = spawn(process.execPath, ['be/src/backend/main.ts'], {
     cwd,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],

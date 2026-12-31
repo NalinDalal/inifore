@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { loadConfig } from '../src/backend/config.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
 import {
   deleteRepoSource,
   getRepoForUser,
@@ -18,9 +18,9 @@ import {
   setRepoMonitoring,
   toRepo,
   upsertRepoSource,
-} from '../src/backend/db.ts';
-import type { Database, RepoRow } from '../src/backend/db.ts';
-import { syncRepository } from '../src/backend/pipeline/sync.ts';
+} from '../be/src/backend/db.ts';
+import type { Database, RepoRow } from '../be/src/backend/db.ts';
+import { syncRepository } from '../be/src/backend/pipeline/sync.ts';
 import { instrumentDatabase, openTestDatabase } from './helpers/postgres.ts';
 
 const OLD_SPEC = JSON.stringify({

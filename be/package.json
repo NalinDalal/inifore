@@ -1,0 +1,41 @@
+{
+  "name": "inifore",
+  "version": "0.0.1",
+  "description": "Inifore: drift detection, evidence-backed investigation, and proven remediation for API dependencies.",
+  "type": "module",
+  "bin": {
+    "inifore": "./src/cli.ts"
+  },
+  "scripts": {
+    "init": "node src/cli.ts init",
+    "scan": "node src/cli.ts",
+    "endpoints": "node src/cli.ts endpoints",
+    "observe": "node src/observe.ts",
+    "contract": "node src/contract.ts",
+    "audit": "node src/audit.ts",
+    "brief": "node src/brief.ts",
+    "prove": "node src/prove.ts",
+    "fix": "node src/fix.ts",
+    "pr": "node src/pr.ts",
+    "runner": "node src/runner.ts",
+    "test": "node --test test/",
+    "test:discovery": "node --test --experimental-strip-types test/discovery-fixtures.test.ts",
+    "demo": "node --experimental-strip-types src/demo.ts",
+    "fix:llm": "node --experimental-strip-types src/cli-llm.ts",
+    "backend": "node --env-file-if-exists=.env src/backend/main.ts",
+    "frontend": "node --env-file-if-exists=.env src/frontend/main.ts",
+    "dev:backend": "node --env-file-if-exists=.env src/backend/main.ts",
+    "dev:frontend": "node --env-file-if-exists=.env src/frontend/main.ts",
+    "cli": "node --env-file-if-exists=.env src/cli-api.ts",
+    "dev": "node scripts/dev.mjs",
+    "app": "node scripts/start-local.mjs",
+    "run": "node src/run.ts",
+    "agentic": "node src/agentic.ts",
+    "investigate": "node src/investigate.ts",
+    "ingest": "node src/ingest.ts"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "license": "MIT"
+}

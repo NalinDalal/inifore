@@ -4,9 +4,9 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { constantTimeEqual, decryptSecret, encryptSecret, hashToken, hmac } from '../src/backend/crypto.ts';
-import { createAppJwt, verifyWebhookSignature } from '../src/backend/github.ts';
-import { expandHomePath, safeRepoPath } from '../src/backend/workspaces.ts';
+import { constantTimeEqual, decryptSecret, encryptSecret, hashToken, hmac } from '../be/src/backend/crypto.ts';
+import { createAppJwt, verifyWebhookSignature } from '../be/src/backend/github.ts';
+import { expandHomePath, safeRepoPath } from '../be/src/backend/workspaces.ts';
 
 test('crypto: secrets round-trip and tampering fails closed', () => {
   const secret = 'test-secret-value';

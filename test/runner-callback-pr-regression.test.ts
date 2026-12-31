@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { createBackendHandler } from '../src/backend/api.ts';
-import { loadConfig } from '../src/backend/config.ts';
-import type { Database } from '../src/backend/db.ts';
+import { createBackendHandler } from '../be/src/backend/api.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import type { Database } from '../be/src/backend/db.ts';
 import {
   beginInvestigation,
   beginRemediation,
@@ -12,8 +12,8 @@ import {
   getRemediationByIdForUser,
   getRepoRecordById,
   nowIso,
-} from '../src/backend/db.ts';
-import { createApiKey } from '../src/backend/ai/credentials.ts';
+} from '../be/src/backend/db.ts';
+import { createApiKey } from '../be/src/backend/ai/credentials.ts';
 import type { RunnerResult } from '../src/runner/protocol.ts';
 import { deriveJobToken, signWithToken } from '../src/runner/protocol.ts';
 import { openTestDatabase } from './helpers/postgres.ts';

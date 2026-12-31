@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
-import { openDatabase } from '../src/backend/db.ts';
-import { createApiKey } from '../src/backend/ai/credentials.ts';
+import { openDatabase } from '../be/src/backend/db.ts';
+import { createApiKey } from '../be/src/backend/ai/credentials.ts';
 import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
 
 const exec = promisify(execFile);
@@ -123,7 +123,7 @@ test('backend crash recovery: interrupted sync job is reconciled and completes e
     const headers = { authorization: `Bearer ${rawKey}`, 'content-type': 'application/json' };
     const jobUrl = (id: string): string => `http://127.0.0.1:${backendPort}/api/v1/jobs/${id}`;
 
-    const spawnBackend = (): ChildProcess => spawn(process.execPath, ['src/backend/main.ts'], { cwd: ROOT, env, stdio: 'ignore' });
+    const spawnBackend = (): ChildProcess => spawn(process.execPath, ['be/src/backend/main.ts'], { cwd: ROOT, env, stdio: 'ignore' });
 
     backend = spawnBackend();
     await waitFor(async () => (await fetch(`http://127.0.0.1:${backendPort}/api/v1/healthz`).catch(() => null))?.ok === true, 15_000, 'backend health after first start');

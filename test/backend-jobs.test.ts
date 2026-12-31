@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nowIso } from '../src/backend/db.ts';
-import { loadConfig } from '../src/backend/config.ts';
-import { startScheduler } from '../src/backend/scheduler.ts';
+import { nowIso } from '../be/src/backend/db.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import { startScheduler } from '../be/src/backend/scheduler.ts';
 import {
   claimNextJob,
   completeJob,
@@ -10,8 +10,8 @@ import {
   failJob,
   recoverInterruptedJobs,
   reportProgress,
-} from '../src/backend/jobs.ts';
-import { getJob } from '../src/backend/db.ts';
+} from '../be/src/backend/jobs.ts';
+import { getJob } from '../be/src/backend/db.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 
 async function seedUser(db: Awaited<ReturnType<typeof openTestDatabase>>): Promise<string> {

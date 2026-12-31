@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { createBackendHandler } from '../src/backend/api.ts';
-import { loadConfig } from '../src/backend/config.ts';
-import type { Database } from '../src/backend/db.ts';
+import { createBackendHandler } from '../be/src/backend/api.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import type { Database } from '../be/src/backend/db.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
-import { createApiKey } from '../src/backend/ai/credentials.ts';
+import { createApiKey } from '../be/src/backend/ai/credentials.ts';
 
 async function seed(db: Database): Promise<{ key1: string; key2: string; writeKey: string }> {
   const now = new Date().toISOString();

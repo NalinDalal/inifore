@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getJob, nowIso } from '../src/backend/db.ts';
-import { enqueueJob, startWorker } from '../src/backend/jobs.ts';
+import { getJob, nowIso } from '../be/src/backend/db.ts';
+import { enqueueJob, startWorker } from '../be/src/backend/jobs.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 
 async function seedUser(db: Awaited<ReturnType<typeof openTestDatabase>>): Promise<string> {

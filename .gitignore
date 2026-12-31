@@ -7,7 +7,7 @@ node_modules/
 !.env.example
 
 # built web client
-frontend/dist/
+fe/dist/
 
 # private keys
 *.pem

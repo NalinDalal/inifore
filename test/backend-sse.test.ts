@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
-import { createBackendHandler } from '../src/backend/api.ts';
-import { loadConfig } from '../src/backend/config.ts';
+import { createBackendHandler } from '../be/src/backend/api.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
 
-import { startWorker } from '../src/backend/jobs.ts';
-import { createHandlers } from '../src/backend/worker.ts';
-import { createApiKey } from '../src/backend/ai/credentials.ts';
+import { startWorker } from '../be/src/backend/jobs.ts';
+import { createHandlers } from '../be/src/backend/worker.ts';
+import { createApiKey } from '../be/src/backend/ai/credentials.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 
 const exec = promisify(execFile);

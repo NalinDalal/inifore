@@ -72,7 +72,7 @@ test('architecture boundary: legacy SSR application is removed', async () => {
 
 test('architecture boundary: backend entrypoints do not import SSR view renderers', async () => {
   const banned = ['views/layout', 'views/dashboard', 'views/repos', 'views/login', 'views/changeDetail', 'views/settingsView', 'views/aiSettings', 'views/pulls', 'views/changes'];
-  for (const file of ['src/backend/api.ts', 'src/backend/main.ts']) {
+  for (const file of ['be/src/backend/api.ts', 'be/src/backend/main.ts']) {
     const text = await readFile(join(ROOT, file), 'utf8');
     for (const marker of banned) {
       assert.equal(text.includes(marker), false, `${file} must not import ${marker}`);
@@ -116,7 +116,7 @@ test('architecture boundary: SQLite access is isolated to explicit migration too
   }
   const importer = await readFile(join(ROOT, 'scripts', 'migration', 'sqliteToPostgres.ts'), 'utf8');
   assert.match(importer, /from 'node:sqlite'/);
-  const backendMain = await readFile(join(ROOT, 'src', 'backend', 'main.ts'), 'utf8');
+  const backendMain = await readFile(join(ROOT, 'be', 'src', 'backend', 'main.ts'), 'utf8');
   assert.doesNotMatch(
     backendMain,
     /migrate-sqlite|migration\/sqliteToPostgres|sqlite/i,
@@ -155,7 +155,7 @@ test('process independence: backend runs without frontend, frontend shutdown doe
     INIFORE_AGENT_CMD: '',
     DRIFTLOCK_AGENT_CMD: '',
   };
-  const backend = spawn(process.execPath, ['src/backend/main.ts'], { cwd: ROOT, env, stdio: 'ignore' });
+  const backend = spawn(process.execPath, ['be/src/backend/main.ts'], { cwd: ROOT, env, stdio: 'ignore' });
   try {
     // Test A: backend alone (no frontend started) initializes and serves health.
     assert.equal(await waitFor(`http://127.0.0.1:${backendPort}/api/v1/healthz`), true, 'backend healthz should come up alone');

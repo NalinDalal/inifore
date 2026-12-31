@@ -193,7 +193,7 @@ export function createBackendHandler(deps: BackendDeps): BackendHandler {
   router.get('/api/v1/dashboard', async (req, res) => {
     const auth = await requireApi(req);
     const repos = await repoSummaries(db, auth.userId);
-    const drift = await listDrift(db, auth.userId, { limit: 30 });
+    const drift = await listDrift(db, auth.userId, { limit: 30, filter: 'attention' });
     const counts = await dashboardCounts(db, auth.userId);
     sendJson(res, 200, {
       counts,

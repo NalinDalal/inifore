@@ -3,10 +3,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createApiKey } from '../src/backend/ai/credentials.ts';
-import { openDatabase, nowIso, type Database } from '../src/backend/db.ts';
-import { SCHEMA_TABLES } from '../src/backend/pg.ts';
-import { evaluateHealth } from '../src/backend/routes/context.ts';
+import { createApiKey } from '../be/src/backend/ai/credentials.ts';
+import { openDatabase, nowIso, type Database } from '../be/src/backend/db.ts';
+import { SCHEMA_TABLES } from '../be/src/backend/pg.ts';
+import { evaluateHealth } from '../be/src/backend/routes/context.ts';
 import {
   ROOT,
   backendEnv,
@@ -27,11 +27,11 @@ import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
  * Phase 2B.5 §2 — fresh PostgreSQL installation verification.
  *
  * Every case runs against a brand-new temporary database and, where the
- * question is about startup, against the real `src/backend/main.ts` process.
+ * question is about startup, against the real `be/src/backend/main.ts` process.
  * The three legacy SQLite files are never opened here.
  */
 
-const MIGRATION_FILE = join(ROOT, 'drizzle', '0000_marvelous_lilandra.sql');
+const MIGRATION_FILE = join(ROOT, 'be', 'drizzle', '0000_marvelous_lilandra.sql');
 
 async function migrationStatements(): Promise<string[]> {
   const sql = await readFile(MIGRATION_FILE, 'utf8');

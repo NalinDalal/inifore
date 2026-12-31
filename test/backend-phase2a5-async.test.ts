@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
-import { createBackendHandler } from '../src/backend/api.ts';
-import { loadConfig, type WebConfig } from '../src/backend/config.ts';
+import { createBackendHandler } from '../be/src/backend/api.ts';
+import { loadConfig, type WebConfig } from '../be/src/backend/config.ts';
 import {
   type Database,
   installationRowByGithubId,
@@ -20,7 +20,7 @@ import {
   upsertInstallationRow,
   upsertRepoForUser,
   userSettings,
-} from '../src/backend/db.ts';
+} from '../be/src/backend/db.ts';
 import {
   apiKeyAuth,
   createApiKey,
@@ -36,9 +36,9 @@ import {
   rotateApiKey,
   saveByokCredential,
   setWorkspaceAiMode,
-} from '../src/backend/ai/credentials.ts';
-import { UsageRecordingAdapter } from '../src/backend/ai/adapters.ts';
-import { agentConfiguredFor } from '../src/backend/routes/context.ts';
+} from '../be/src/backend/ai/credentials.ts';
+import { UsageRecordingAdapter } from '../be/src/backend/ai/adapters.ts';
+import { agentConfiguredFor } from '../be/src/backend/routes/context.ts';
 import type { ModelAdapter, ModelRequest, ModelResponse } from '../src/agent/model/types.ts';
 import { instrumentDatabase, openTestDatabase } from './helpers/postgres.ts';
 

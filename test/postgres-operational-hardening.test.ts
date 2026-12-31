@@ -16,11 +16,11 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { Client } from 'pg';
-import { createApiKey } from '../src/backend/ai/credentials.ts';
-import { createBackendHandler } from '../src/backend/api.ts';
-import { loadConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
-import { enqueueJob } from '../src/backend/jobs.ts';
+import { createApiKey } from '../be/src/backend/ai/credentials.ts';
+import { createBackendHandler } from '../be/src/backend/api.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import { openDatabase } from '../be/src/backend/db.ts';
+import { enqueueJob } from '../be/src/backend/jobs.ts';
 import {
   classifyError,
   createOpsLogger,
@@ -28,9 +28,9 @@ import {
   isDatabaseAvailabilityError,
   redactText,
   type OpsLogEntry,
-} from '../src/backend/opsLog.ts';
-import { MIGRATION_LOCK_KEY } from '../src/backend/pg.ts';
-import { evaluateHealth } from '../src/backend/routes/context.ts';
+} from '../be/src/backend/opsLog.ts';
+import { MIGRATION_LOCK_KEY } from '../be/src/backend/pg.ts';
+import { evaluateHealth } from '../be/src/backend/routes/context.ts';
 import { createTestDatabaseUrl, dropTestDatabase, openTestDatabase } from './helpers/postgres.ts';
 
 const exec = promisify(execFile);
@@ -132,7 +132,7 @@ interface SpawnedBackend {
 
 function spawnBackend(env: NodeJS.ProcessEnv, cwd: string): SpawnedBackend {
   let logs = '';
-  const child = spawn(process.execPath, ['src/backend/main.ts'], {
+  const child = spawn(process.execPath, ['be/src/backend/main.ts'], {
     cwd,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],

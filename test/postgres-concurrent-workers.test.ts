@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { test } from 'node:test';
-import { openDatabase, nowIso, toJob, type Database, type JobRow } from '../src/backend/db.ts';
-import { claimNextJob, enqueueJob, recoverInterruptedJobs } from '../src/backend/jobs.ts';
+import { openDatabase, nowIso, toJob, type Database, type JobRow } from '../be/src/backend/db.ts';
+import { claimNextJob, enqueueJob, recoverInterruptedJobs } from '../be/src/backend/jobs.ts';
 import { ROOT, delay, waitFor } from './helpers/backend-process.ts';
 import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
 
@@ -11,7 +11,7 @@ import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
  * queue.
  *
  * Every worker is a separate OS process running the production `startWorker`
- * claim loop (`src/backend/jobs.ts`) against a real temporary database. The
+ * claim loop (`be/src/backend/jobs.ts`) against a real temporary database. The
  * handlers are controlled fixtures (`test/fixtures/job-worker.ts`): no GitHub,
  * agent or AI integration is ever reached. Coordination uses rows in
  * `worker_executions` and a `worker_gate` row instead of timing, so every
@@ -348,7 +348,7 @@ test('workers: a crash during execution is recovered at restart and re-run exact
   assert.equal((await executions(db, jobId)).filter((row) => row['phase'] === 'done').length, 0);
 
   // Restart recovery: byte-for-byte the call `startLifecycle` makes at boot
-  // (`src/backend/lifecycle.ts` — recoverInterruptedJobs(db, 0)).
+  // (`be/src/backend/lifecycle.ts` — recoverInterruptedJobs(db, 0)).
   const recovered = await recoverInterruptedJobs(db, 0);
   assert.equal(recovered, 1, 'the interrupted job must be recovered');
   job = await getJob(db, jobId);

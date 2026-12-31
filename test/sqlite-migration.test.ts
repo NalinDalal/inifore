@@ -17,7 +17,7 @@ import {
   migrateSqliteToPostgres,
   type MigrationReport,
 } from '../scripts/migration/sqliteToPostgres.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import { openDatabase } from '../be/src/backend/db.ts';
 import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
 import {
   ALL_SOURCE_TABLES,

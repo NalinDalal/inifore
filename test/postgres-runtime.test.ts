@@ -5,10 +5,10 @@ import { createServer as createNetServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Client } from 'pg';
-import { createBackendHandler } from '../src/backend/api.ts';
-import { loadConfig, type WebConfig } from '../src/backend/config.ts';
-import { createSession, destroySession, ensureLocalUser, oauthTokenFor, upsertGithubUser, userById } from '../src/backend/auth.ts';
-import { decryptSecret, encryptSecret, hashToken } from '../src/backend/crypto.ts';
+import { createBackendHandler } from '../be/src/backend/api.ts';
+import { loadConfig, type WebConfig } from '../be/src/backend/config.ts';
+import { createSession, destroySession, ensureLocalUser, oauthTokenFor, upsertGithubUser, userById } from '../be/src/backend/auth.ts';
+import { decryptSecret, encryptSecret, hashToken } from '../be/src/backend/crypto.ts';
 import {
   beginInvestigation,
   beginPullRequestCreation,
@@ -58,7 +58,7 @@ import {
   upsertRepoSource,
   userSettings,
   type Database,
-} from '../src/backend/db.ts';
+} from '../be/src/backend/db.ts';
 import {
   claimNextJob,
   completeJob,
@@ -66,7 +66,7 @@ import {
   failJob,
   recoverInterruptedJobs,
   reportProgress,
-} from '../src/backend/jobs.ts';
+} from '../be/src/backend/jobs.ts';
 import {
   apiKeyAuth,
   createApiKey,
@@ -85,10 +85,10 @@ import {
   rotateApiKey,
   saveByokCredential,
   setWorkspaceAiMode,
-} from '../src/backend/ai/credentials.ts';
-import { appendRemediationEvent, listRemediationEvents } from '../src/backend/pipeline/events.ts';
-import { evidenceBody, kvDelete, kvGet, kvSet, storeEvidence } from '../src/backend/pipeline/shared.ts';
-import { activeJobFor } from '../src/backend/queries.ts';
+} from '../be/src/backend/ai/credentials.ts';
+import { appendRemediationEvent, listRemediationEvents } from '../be/src/backend/pipeline/events.ts';
+import { evidenceBody, kvDelete, kvGet, kvSet, storeEvidence } from '../be/src/backend/pipeline/shared.ts';
+import { activeJobFor } from '../be/src/backend/queries.ts';
 import type { EvidenceSnapshot } from '../src/observer/types.ts';
 import { createTestDatabaseUrl, dropTestDatabase, openTestDatabase } from './helpers/postgres.ts';
 
@@ -1295,7 +1295,7 @@ test('postgres runtime: openDatabase and backend startup fail fast when PostgreS
     INIFORE_AGENT_CMD: '',
   };
   const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, ['src/backend/main.ts'], {
+    const child = spawn(process.execPath, ['be/src/backend/main.ts'], {
       cwd: ROOT,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],

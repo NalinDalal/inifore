@@ -5,7 +5,7 @@
 A browser workspace over the same engine: sign in, connect a repository, watch provider changes, read the investigation, review the proof gates, and open a draft pull request. No terminal, and no second copy of the detection logic — the backend layer calls `scan`, `captureContracts`, `ingest`, `matchImpacts`, `buildInvestigationPacket`, `runFix`, and the PR packaging code exactly as the CLIs do.
 
 ```
-src/backend/       independent API daemon (owns DB, worker, scheduler, SSE)
+be/       independent API daemon (owns DB, worker, scheduler, SSE)
   main.ts          entry point: config, database, recovery, worker, scheduler, HTTP
   api.ts           versioned /api/v1/* JSON routes, auth, SSE, writes
   routes/          github (install + webhook), aiSettings, api (runner/jobs/health), context

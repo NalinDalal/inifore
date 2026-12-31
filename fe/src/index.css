@@ -41,6 +41,7 @@
 }
 
 @layer base {
+  html { scroll-behavior: smooth; }
   * { box-sizing: border-box; }
   html, body, #root { min-height: 100%; }
   body {
@@ -337,6 +338,50 @@
 }
 .page-light .site-footer {
   @apply bg-surface;
+}
+
+.inifore-landing {
+  --bg: #080d17;
+  --surface: #0d1523;
+  --surface2: #111d2e;
+  --line: #1d2a3d;
+  --text: #edf3ff;
+  --muted: #a0aec2;
+  --quiet: #66768e;
+  --blue: #6d91ff;
+  --cyan: #8fd3ff;
+  --teal: #2ed3b7;
+  --amber: #f5a524;
+  --danger: #ff7777;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, system-ui, sans-serif;
+  min-height: 100vh;
+}
+.inifore-landing.light {
+  --bg: #f5f7fb;
+  --surface: #fff;
+  --surface2: #edf2f8;
+  --line: #dce4ef;
+  --text: #101a2b;
+  --muted: #485a73;
+  --quiet: #718096;
+  --blue: #285de8;
+  --cyan: #08799a;
+  --teal: #078d78;
+  --amber: #a96600;
+  --danger: #c33d3d;
+}
+
+@keyframes il-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

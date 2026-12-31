@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Client } from 'pg';
-import { openDatabase, type Database } from '../../src/backend/db.ts';
-import type { OpenDatabaseOptions } from '../../src/backend/pg.ts';
+import { openDatabase, type Database } from '../../be/src/backend/db.ts';
+import type { OpenDatabaseOptions } from '../../be/src/backend/pg.ts';
 
 /**
  * PostgreSQL test fixtures. Every fixture gets a unique temporary database on

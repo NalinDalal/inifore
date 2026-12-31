@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { frontendSource } from './helpers/frontend-source.ts';
-import { createBackendHandler } from '../src/backend/api.ts';
-import { loadConfig } from '../src/backend/config.ts';
-import type { Database } from '../src/backend/db.ts';
-import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE } from '../src/backend/auth.ts';
+import { createBackendHandler } from '../be/src/backend/api.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import type { Database } from '../be/src/backend/db.ts';
+import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE } from '../be/src/backend/auth.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 
 interface Ctx {

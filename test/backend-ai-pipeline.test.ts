@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
-import { loadConfig } from '../src/backend/config.ts';
-import type { Database } from '../src/backend/db.ts';
-import { investigateDrift } from '../src/backend/pipeline/investigate.ts';
-import { remediateDrift } from '../src/backend/pipeline/remediate.ts';
-import { resolveAiForRun, saveByokCredential, setWorkspaceAiMode } from '../src/backend/ai/credentials.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import type { Database } from '../be/src/backend/db.ts';
+import { investigateDrift } from '../be/src/backend/pipeline/investigate.ts';
+import { remediateDrift } from '../be/src/backend/pipeline/remediate.ts';
+import { resolveAiForRun, saveByokCredential, setWorkspaceAiMode } from '../be/src/backend/ai/credentials.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 
 const exec = promisify(execFile);

@@ -12,8 +12,8 @@ import {
   upsertGithubUser,
   userByLogin,
   userById,
-} from '../src/backend/auth.ts';
-import { encryptSecret } from '../src/backend/crypto.ts';
+} from '../be/src/backend/auth.ts';
+import { encryptSecret } from '../be/src/backend/crypto.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 
 const SECRET = 'async-auth-secret';

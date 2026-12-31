@@ -9,11 +9,11 @@ import {
   recordAudit,
   saveByokCredential,
   setWorkspaceAiMode,
-} from '../src/backend/ai/credentials.ts';
-import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE, upsertGithubUser } from '../src/backend/auth.ts';
-import { encryptSecret, decryptSecret } from '../src/backend/crypto.ts';
-import { insertWebhookDelivery, openDatabase, nowIso, setUserAgentCmd, type Database } from '../src/backend/db.ts';
-import { enqueueJob } from '../src/backend/jobs.ts';
+} from '../be/src/backend/ai/credentials.ts';
+import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE, upsertGithubUser } from '../be/src/backend/auth.ts';
+import { encryptSecret, decryptSecret } from '../be/src/backend/crypto.ts';
+import { insertWebhookDelivery, openDatabase, nowIso, setUserAgentCmd, type Database } from '../be/src/backend/db.ts';
+import { enqueueJob } from '../be/src/backend/jobs.ts';
 import {
   PROCESS_SECRET,
   ROOT,
@@ -32,7 +32,7 @@ import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
  * Phase 2B.5 §4 — restart persistence.
  *
  * One fresh PostgreSQL database, one seeded set of rows covering every
- * persistence domain, and four real `src/backend/main.ts` lifetimes (initial
+ * persistence domain, and four real `be/src/backend/main.ts` lifetimes (initial
  * boot plus three SIGTERM restarts). After every restart the suite re-reads
  * each domain through the running API (or, where no read endpoint exists,
  * through a fresh connection) and re-verifies that `INIFORE_SECRET` still

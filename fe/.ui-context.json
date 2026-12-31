@@ -1,55 +1,51 @@
 {
   "surface": "public-landing-page",
-  "aesthetic": "Dark mode UI, engineered. Instrument console feel: dark surfaces, hairline structure, one bright accent doing the work, technical type doing the labelling.",
+  "aesthetic": "Swiss design with an evidence-ledger motif: warm off-white canvas, objective sans-serif display type, monospaced data, one forest accent, hairline structure, no decorative shadows or gradients.",
   "references": [
-    "fe/src/index.css (incumbent product tokens and component language)",
-    "DESIGN.md (authenticated application design system, reference lock, role rules)",
-    "fe/src/App.tsx (landing page structure and content)"
+    "frontend/src/styles.css (incumbent product tokens and component language)",
+    "frontend/src/pages/SignInPage.tsx (product voice and sign-in behavior)",
+    "docs/ux-audit.md (verified user journey and product promises)",
+    "artifacts/validation/github-webhook-proof/README.md (recorded proof facts)",
+    "artifacts/validation/github-webhook-proof/investigation.json (impact and citations)",
+    "artifacts/validation/github-webhook-proof/remediation.patch (verified diff excerpt)",
+    "Bundled Refero craft guidance; live Refero MCP was not available"
   ],
   "reference-lock": {
-    "primary": "Existing Inifore product interface (dark instrument panel)",
+    "primary": "Existing Inifore product interface",
     "preserve": [
-      "midnight navy #081120 canvas",
-      "Primary Blue #285FE8 for interactive elements only",
-      "Secondary Cyan #2FB9D4 for telemetry / informational states only",
-      "drift teal #2ed3b7 for verified/succeeded states only",
-      "alert amber #f5a524 for real drift warnings only",
-      "ice cyan #8fd3ff for technical data only",
-      "Inter Variable for UI text, IBM Plex Mono for code",
-      "one obvious primary action per screen"
+      "paper canvas and forest accent",
+      "quiet hierarchy and restrained controls",
+      "monospace reserved for code, evidence, and measurements",
+      "real file, line, gate, and PR facts"
     ],
     "reject": [
-      "purple gradients, glowing borders, glassmorphism",
-      "every-section-is-a-card",
-      "generic dashboard templates",
-      "decorative animation",
-      "scattered icons",
-      "invented data"
+      "generic SaaS feature cards",
+      "decorative gradients, glows, and ambient motion",
+      "fake customers, testimonials, or production claims",
+      "terminal-window mockups"
     ]
   },
   "type-scale": {
-    "sans": "Inter Variable, self-hosted through the frontend build",
-    "mono": "IBM Plex Mono, self-hosted through the frontend build",
-    "display": "clamp(2.4rem, 6vw, 4.6rem), font-bold, leading-1.02, tracking-tight",
-    "section": "clamp(2rem, 4vw, 3rem), font-bold, leading-1.05, tracking-tight",
-    "eyebrow": "0.75rem, font-mono, font-semibold, uppercase, tracking-0.35em",
-    "body": "1rem to 1.125rem, leading-1.55",
-    "code": "0.75rem, font-mono, leading-relaxed"
+    "display": "clamp(3rem, 5.2vw, 4.75rem), line-height 0.98, tracking -0.04em",
+    "section": "1.875rem to 2.25rem, line-height 1.08",
+    "body": "1rem to 1.125rem, line-height 1.55 to 1.75",
+    "meta-and-code": "0.875rem, explicit tracking for uppercase data labels",
+    "sans": "Schibsted Grotesk Variable, self-hosted through the frontend build",
+    "mono": "IBM Plex Mono, self-hosted through the frontend build"
   },
   "theme-tokens": {
-    "location": "fe/src/index.css @theme block",
-    "dark": "canvas #081120, surface #0f172a, border #334155, text #F2F6FC, text-strong #F2F6FC, muted #94a3b8, accent #285FE8, accent-hover #3c6df0, secondary #2FB9D4, teal #2ED3B7, amber #F5A524, ice-cyan #8FD3FF",
-    "light": "canvas #F4F6FA, surface #FFFFFF, border #E1E7F0, text #0C1526, text-strong #0C1526, muted #6B7A91, accent #1d4ed8, accent-hover #1e40af, secondary #2FB9D4, teal #0E9E84, amber #B26A00, ice-cyan #0B6E8C",
-    "preference": "System on first load, persisted as inifore-public-theme after explicit choice",
-    "radius": "sm 6px, md 10px, lg 16px",
+    "location": "frontend/src/styles.css @theme",
+    "light": "paper #f7f7f4, sheet #fcfcf9, ink #17181a, forest #0f5c4a",
+    "dark": "night #151715, night-sheet #1d201c, night-ink #eff1e9, forest-light #8ed1b8",
+    "preference": "System on first load, persisted as inifore-public-theme after an explicit choice",
+    "radius": "6px controls, 8px evidence surface",
     "elevation": "none; borders and whitespace"
   },
   "motion-conventions": {
     "pattern": "Tactile press feedback only",
-    "value": "scale 0.98 with 140ms cubic-bezier(0.16, 1, 0.3, 1) on button press",
-    "state-panels": "instant, no animation",
-    "reduced-motion": "existing global media query sets all durations to 0.01ms; no running animations",
-    "removed": "revealed setTimeout hero entrance animation (unnecessary animation per impeccable rules)"
+    "value": "scale 0.97 with 150ms cubic-bezier(0.16, 1, 0.3, 1)",
+    "state-panels": "instant, with persistent ARIA relationships",
+    "reduced-motion": "existing global media query removes transitions and animations; browser check reported zero running animations"
   },
   "completed-phases": {
     "design-foundation": true,
@@ -58,31 +54,121 @@
     "anti-vibecode-review": true,
     "impeccable-polish": true,
     "verify-gate": true,
-    "launch-review": false
+    "launch-review": true
   },
   "files-modified": [
-    "fe/src/index.css",
-    "fe/src/App.tsx",
-    "fe/.ui-context.json",
-    "fe/vitest.config.ts",
-    "fe/src/test/setup.ts",
-    "fe/src/App.test.tsx",
-    "fe/package.json",
-    "DESIGN.md"
+    "frontend/src/pages/LandingPage.tsx",
+    "frontend/src/App.tsx",
+    "frontend/src/styles.css",
+    "frontend/src/main.tsx",
+    "frontend/vite.config.ts",
+    "frontend/app.html",
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "frontend/public/favicon.svg",
+    "frontend/lab.html",
+    "frontend/src/lab.tsx",
+    "frontend/src/LabApp.tsx",
+    "test/frontend-landing.test.ts",
+    "test/frontend-lab.test.ts",
+    ".ui-context.json",
+    "frontend/src/pages/product/ProductArtifacts.tsx"
   ],
   "verification-evidence": {
-    "lint": "npm run lint passed (oxlint, 0 errors, 0 warnings)",
-    "typecheck": "tsc -b passed (strict, no any)",
-    "build": "npm run build passed (vite production build)",
-    "tests": "vitest run: 9 passed, 0 failed",
-    "palette": "DriftLock applied — dark: bg #081120, text #F2F6FC, primary #285FE8, secondary #2FB9D4, accent-teal #2ED3B7, amber #F5A524, ice-cyan #8FD3FF; light: accent #1d4ed8",
-    "accessibility": "skip link, ARIA tablist/tab/tabpanel, keyboard arrow navigation, focus management, theme toggle with aria-pressed",
-    "theme": "dark/light toggle with localStorage persistence, system preference on first load, CSS custom property swap",
-    "reduced-motion": "@media (prefers-reduced-motion: reduce) sets all durations to 0.01ms",
-    "loop": "bento grid with 5 steps (Watch, Detect, Match, Fix, Prove); Fix = step 04 (agent repairs affected code), Prove = step 05 (gates before delivery)"
+    "build": "npm --prefix frontend run build passed",
+    "tests": "npm test: 281 passed, 0 failed, 1 skipped opt-in live-model test",
+    "detector": "Impeccable detect.mjs returned []",
+    "viewports": {
+      "widths": [
+        1440,
+        1280,
+        1024,
+        768,
+        640,
+        390,
+        375
+      ],
+      "result": "document scrollWidth equaled viewport width at every size; no offending elements found"
+    },
+    "contrast": "Measured core text, muted text, accent, button, warning, danger, and chip pairs. All 13 measured pairs met WCAG AA; lowest ratio 5.32:1.",
+    "keyboard": "Proof tab click, ArrowLeft, Home, focus movement, selected panel, and persistent aria-controls targets verified in the browser.",
+    "auth": "Local Continue on this computer reached Overview as local-operator; sign out returned to the public landing page.",
+    "reduced-motion": "Emulated reduce: transitionDuration 0s, no running animations before or after theme switch.",
+    "screenshots": [
+      "/private/var/folders/5b/0nh55b5n09qgjmbqg130rzhh0000gn/T/opencode/inifore-landing-final-1440.png",
+      "/private/var/folders/5b/0nh55b5n09qgjmbqg130rzhh0000gn/T/opencode/inifore-landing-final-390.png",
+      "/private/var/folders/5b/0nh55b5n09qgjmbqg130rzhh0000gn/T/opencode/inifore-landing-final-dark-1440.png",
+      "/private/var/folders/5b/0nh55b5n09qgjmbqg130rzhh0000gn/T/opencode/inifore-landing-full-1440.png",
+      "/private/var/folders/5b/0nh55b5n09qgjmbqg130rzhh0000gn/T/opencode/inifore-landing-full-390.png"
+    ]
+  },
+  "visual-exploration": {
+    "lab": "frontend/lab.html, available at /lab.html in development and in the production build",
+    "selected-direction": null,
+    "directions": [
+      {
+        "id": "signal",
+        "name": "Signal Blast",
+        "source": "Aceternity Background Beams With Collision",
+        "traits": "acid canvas, two-line poster headline, hard offset proof docket, one-shot collision beams",
+        "screenshot": "/private/var/folders/5b/0nh55b5n09qgjmbqg130rzhh0000gn/T/opencode/inifore-lab-final-signal-1440.png"
+      },
+      {
+        "id": "night",
+        "name": "Night Shift",
+        "source": "Aceternity Spotlight and dimensional card treatments",
+        "traits": "green-black control room, floating nav, centered display, double-bezel evidence console",
+        "screenshot": "/private/var/folders/5b/0nh55b5n09qgjmbqg130rzhh0000gn/T/opencode/inifore-lab-final-night-1440.png"
+      },
+      {
+        "id": "color",
+        "name": "Color Field",
+        "source": "Aceternity Multi Color Background and 3D Card Effect",
+        "traits": "broad coral, orange, cobalt and acid bands, editorial headline, tilted proof artifact",
+        "screenshot": "/private/var/folders/5b/0nh55b5n09qgjmbqg130rzhh0000gn/T/opencode/inifore-lab-final-color-1440.png"
+      }
+    ],
+    "verification": "Production Color Field page verified at 1920/1600/1440/1280/1024/900/768/600/430/375/320 with zero horizontal overflow. Composite-pixel contrast audit reported zero WCAG AA failures in both light and dark themes. Reduced-motion emulation reported zero animations. Proof tabs, arrow-key navigation, section links, theme toggle, and the local sign-in round trip all verified in the browser. Full suite 281 pass / 0 fail / 1 skipped (baseline was 272 pass / 3 fail). Production build passes.",
+    "image-generation": "Attempted once per direction and failed because the configured image model required paid balance. Coded mockups replaced image generation without switching models.",
+    "detector-limitation": "The final Impeccable regex fallback returned [], but its HTML parser modules were unavailable, so this was not treated as proof of quality. Manual render and contrast checks were used instead.",
+    "production-implementation": {
+      "direction": "color-field",
+      "sections": [
+        "navigation",
+        "hero",
+        "change-record",
+        "drift-problem",
+        "how-it-works",
+        "before-after-repair",
+        "verification-gates",
+        "use-cases",
+        "supported-sources",
+        "differentiation",
+        "trust-and-limits",
+        "faq",
+        "final-cta",
+        "footer"
+      ],
+      "marketing-layer": "Bricolage Grotesque display type, Color Field palette (coral #c83f2f, burnt orange #a85500, cobalt #1f49e0, acid #d9ff43), overlapping color planes, per-section distinct compositions.",
+      "product-layer": "Official product palette (midnight #081120, signal blue #2f6bff, drift teal #2ed3b7, alert amber #f5a524, ice cyan #8fd3ff, cloud #e2e8f0) in Inter, applied to every technical artifact: change record, diff panels, gate lists, provider registry.",
+      "rules": [
+        "Amber only on real drift warnings",
+        "Teal only on operations that actually succeeded",
+        "No fabricated test results, customers, or integrations",
+        "All motion one-shot, reduced-motion disabled"
+      ],
+      "files": [
+        "frontend/src/pages/LandingPage.tsx",
+        "frontend/src/pages/product/ProductArtifacts.tsx",
+        "frontend/src/styles.css",
+        "frontend/src/main.tsx"
+      ]
+    }
   },
   "outstanding-issues": [
-    "Browser-based viewport checks (7 sizes) and contrast AA measurement not run in this environment",
-    "Launch passes not yet run (polish, conversion, site-readiness checklists)"
+    "Live GitHub install/OAuth/PR creation is implemented but unverified against GitHub (no App credentials in this environment).",
+    "Image generation was unavailable (empty provider balance); no generated raster assets are used, all visuals are code.",
+    "The design lab at frontend/lab.html still exists as a reference and can be removed once the Color Field direction is accepted.",
+    "The legacy .hidden !important rule in the legacy CSS layer still overrides Tailwind hidden utilities in app views; only the landing page was worked around."
   ]
 }

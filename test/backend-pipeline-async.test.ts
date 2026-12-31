@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Database, JobRow } from '../src/backend/db.ts';
+import type { Database, JobRow } from '../be/src/backend/db.ts';
 import {
   beginInvestigation,
   beginPullRequestCreation,
@@ -28,10 +28,10 @@ import {
   nowIso,
   setRemediationRunContext,
   updatePullRequestStateFromGitHub,
-} from '../src/backend/db.ts';
-import { appendRemediationEvent, listRemediationEvents } from '../src/backend/pipeline/events.ts';
-import { applyRunnerResult } from '../src/backend/pipeline/runnerCallback.ts';
-import { getDriftDetail, listDrift, pullRequestsForUser } from '../src/backend/queries.ts';
+} from '../be/src/backend/db.ts';
+import { appendRemediationEvent, listRemediationEvents } from '../be/src/backend/pipeline/events.ts';
+import { applyRunnerResult } from '../be/src/backend/pipeline/runnerCallback.ts';
+import { getDriftDetail, listDrift, pullRequestsForUser } from '../be/src/backend/queries.ts';
 import type { RunnerResult } from '../src/runner/protocol.ts';
 import { instrumentDatabase, openTestDatabase } from './helpers/postgres.ts';
 

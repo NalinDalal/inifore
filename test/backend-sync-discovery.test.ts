@@ -4,10 +4,10 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { loadConfig } from '../src/backend/config.ts';
-import { syncRepository } from '../src/backend/pipeline/sync.ts';
-import { dashboardCounts, repoSummaries } from '../src/backend/queries.ts';
-import { toRepo } from '../src/backend/db.ts';
+import { loadConfig } from '../be/src/backend/config.ts';
+import { syncRepository } from '../be/src/backend/pipeline/sync.ts';
+import { dashboardCounts, repoSummaries } from '../be/src/backend/queries.ts';
+import { toRepo } from '../be/src/backend/db.ts';
 import { openTestDatabase } from './helpers/postgres.ts';
 
 test('repo summaries include discovered providers even without source rows', async () => {
