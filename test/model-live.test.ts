@@ -35,17 +35,17 @@ test('opt-in real LLM remediation test (DRIFTLOCK_LIVE_LLM_TEST=1)', { skip: !en
   const server = spawn(process.execPath, [join(tmp, 'serve.mjs'), join(tmp, 'spec.json')], { stdio: 'ignore' });
   try {
     await new Promise((r) => setTimeout(r, 300));
-    const driftlockDir = join(repo, '.driftlock');
-    mkdirSync(driftlockDir, { recursive: true });
+    const iniforeDir = join(repo, '.inifore');
+    mkdirSync(iniforeDir, { recursive: true });
     const watch = 'http://127.0.0.1:' + port + '/spec.json';
-    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--update'], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--update'], root);
     writeFileSync(join(tmp, 'spec.json'), newSpec, 'utf8');
-    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--out', driftlockDir], { cwd: root, encoding: 'utf8' });
+    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--out', iniforeDir], { cwd: root, encoding: 'utf8' });
     const base = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
     const res = await runFix({
-      ...parseObserveArgs([repo, '--watch=' + watch, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--out', driftlockDir]),
+      ...parseObserveArgs([repo, '--watch=' + watch, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--out', iniforeDir]),
       agent: null,
       base,
       test: 'node --test test/invoice.test.mjs',

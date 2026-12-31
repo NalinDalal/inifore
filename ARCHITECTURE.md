@@ -55,12 +55,12 @@ Agents never grade their own work. A structurally valid but wrong decision is st
 - `src/fix.ts`, `src/prove.ts`, `src/pr.ts` - existing remediation/proof/delivery harness (unchanged boundary).
 - `src/runner.ts`, `src/runner/` - runner protocol: signed job contract, execution (`runJob`), dispatch and signed callback (`protocol.ts`, `dispatch.ts`).
 - `src/backend/` - independent backend daemon: provider sync, evidence, triage jobs, GitHub App, AI credentials, durable jobs, scheduler, SSE; can dispatch remediation to ephemeral runners (`dispatch_runner`) that report back through signed callbacks.
-- `frontend/index.html`, `src/frontend/main.ts` - static API-client web UI served separately from the backend.
+- `frontend/` - React + TypeScript + Vite web client (own `frontend/package.json`), built to `frontend/dist` and served by `frontend/server.ts` (or by the Vite dev server in development); served separately from the backend.
 - `src/cli-api.ts` - API-only CLI client.
 
 ## Safety rules
 
-- No LLM calls inside DriftLock.
+- No LLM calls inside Inifore.
 - No silent merge/deploy.
 - Human review required before merge.
 - Failed investigations do not trigger remediation.

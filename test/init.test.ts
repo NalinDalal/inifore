@@ -46,10 +46,10 @@ test('init writes inventory, contracts, discovery, and watch artifacts', async (
   try {
     const result = await initRepo({ repo });
     assert.equal(result.baselinePath, null);
-    assert.equal(result.outDir, join(repo, '.driftlock'));
+    assert.equal(result.outDir, join(repo, '.inifore'));
 
     for (const name of ['inventory.json', 'inventory.md', 'contracts.json', 'discovery.json', 'watch.json']) {
-      const text = await readFile(join(repo, '.driftlock', name), 'utf8');
+      const text = await readFile(join(repo, '.inifore', name), 'utf8');
       assert.ok(text.length > 0, name);
     }
 
@@ -62,7 +62,7 @@ test('init writes inventory, contracts, discovery, and watch artifacts', async (
     assert.ok(result.contracts.contracts.length > 0);
     assert.ok(result.contracts.contracts.some((contract) => contract.fields.some((field) => field.path === 'email')));
 
-    const watchText = await readFile(join(repo, '.driftlock', 'watch.json'), 'utf8');
+    const watchText = await readFile(join(repo, '.inifore', 'watch.json'), 'utf8');
     const parsedWatch = parseWatchFile(watchText);
     const ids = parsedWatch.map((source) => source.id).sort();
     assert.deepEqual(ids, ['Slack:changelog', 'Stripe:changelog', 'Stripe:spec']);
@@ -70,7 +70,7 @@ test('init writes inventory, contracts, discovery, and watch artifacts', async (
     assert.equal(slack?.kind, 'changelog');
     assert.match(slack?.url ?? '', /api\.slack\.com\/changelog/);
 
-    const discovery = JSON.parse(await readFile(join(repo, '.driftlock', 'discovery.json'), 'utf8')) as {
+    const discovery = JSON.parse(await readFile(join(repo, '.inifore', 'discovery.json'), 'utf8')) as {
       providers: Array<{ name: string }>;
       selected: Array<{ provider: string; kind: string }>;
       unresolved: Array<{ provider: string; reason: string }>;
@@ -101,12 +101,12 @@ test('init --baseline stores a local spec baseline that observe can reuse', asyn
     assert.deepEqual(result.baselineFailed, []);
     assert.ok(result.baselinePath);
 
-    const baselineText = await readFile(join(repo, '.driftlock', 'baseline.json'), 'utf8');
+    const baselineText = await readFile(join(repo, '.inifore', 'baseline.json'), 'utf8');
     const baseline = parseBaseline(baselineText);
     assert.ok(baseline.sources['Stripe:spec'], 'baseline is keyed by the watch source id');
     assert.match(baseline.sources['Stripe:spec'].url, /^file:\/\//);
 
-    const sources = parseWatchFile(await readFile(join(repo, '.driftlock', 'watch.json'), 'utf8'));
+    const sources = parseWatchFile(await readFile(join(repo, '.inifore', 'watch.json'), 'utf8'));
     assert.equal(sources.length, 1);
     const second = await observe(sources, baseline, httpFetcher);
     assert.equal(second.events.length, 0);
@@ -132,7 +132,7 @@ test('init --baseline reports failed sources and still writes a baseline', async
     assert.equal(result.baselineEstablished, 0);
     assert.equal(result.baselineFailed.length, 1);
     assert.match(result.baselineFailed[0], /Stripe:spec: fetch failed/);
-    const baseline = parseBaseline(await readFile(join(repo, '.driftlock', 'baseline.json'), 'utf8'));
+    const baseline = parseBaseline(await readFile(join(repo, '.inifore', 'baseline.json'), 'utf8'));
     assert.deepEqual(baseline.sources, {});
   } finally {
     await rm(repo, { recursive: true, force: true });
@@ -148,11 +148,11 @@ test('CLI init subcommand writes artifacts and exits zero', async () => {
     const root = join(import.meta.dirname, '..');
     const { stdout } = await exec(process.execPath, ['src/cli.ts', 'init', repo, '--quiet'], { cwd: root });
     assert.equal(stdout, '');
-    const inventory = JSON.parse(await readFile(join(repo, '.driftlock', 'inventory.json'), 'utf8')) as {
+    const inventory = JSON.parse(await readFile(join(repo, '.inifore', 'inventory.json'), 'utf8')) as {
       providers: Array<{ name: string }>;
     };
     assert.ok(inventory.providers.some((provider) => provider.name === 'Stripe'));
-    const watch = parseWatchFile(await readFile(join(repo, '.driftlock', 'watch.json'), 'utf8'));
+    const watch = parseWatchFile(await readFile(join(repo, '.inifore', 'watch.json'), 'utf8'));
     assert.ok(watch.some((source) => source.id === 'Stripe:spec'));
   } finally {
     await rm(repo, { recursive: true, force: true });

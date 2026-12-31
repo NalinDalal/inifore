@@ -97,7 +97,7 @@ async function makeDemoRepo(): Promise<{ repo: string; fetcher: Fetcher }> {
   await git(repo, ['config', 'user.name', 'Test']);
   await mkdir(join(repo, 'src'), { recursive: true });
   await mkdir(join(repo, 'test'), { recursive: true });
-  await mkdir(join(repo, '.driftlock'), { recursive: true });
+  await mkdir(join(repo, '.inifore'), { recursive: true });
 
   await writeFile(join(repo, 'package.json'), JSON.stringify({
     name: 'demo', private: true, type: 'module', scripts: { test: 'node --test test/' },
@@ -134,15 +134,15 @@ test('firstAssetLine renders the first asset', async () => {
 });
 `);
 
-  await writeFile(join(repo, '.gitignore'), '.driftlock/\nnode_modules/\n');
-  // commit .gitignore but not .driftlock contents
+  await writeFile(join(repo, '.gitignore'), '.inifore/\nnode_modules/\n');
+  // commit .gitignore but not .inifore contents
   await git(repo, ['add', '.gitignore', 'package.json', 'src/report.mjs', 'test/report.test.mjs']);
   await git(repo, ['commit', '-m', 'base']);
 
-  // driftlock state (gitignored) - baseline holds OLD spec, watch points to spec url
+  // inifore state (gitignored) - baseline holds OLD spec, watch points to spec url
   const sourceId = 'Zendesk:spec';
   const sourceUrl = 'http://spec.local/spec.json';
-  await writeFile(join(repo, '.driftlock/baseline.json'), JSON.stringify({
+  await writeFile(join(repo, '.inifore/baseline.json'), JSON.stringify({
     version: 1,
     updatedAt: '2026-01-01T00:00:00.000Z',
     sources: {
@@ -157,7 +157,7 @@ test('firstAssetLine renders the first asset', async () => {
     },
   }, null, 2));
 
-  await writeFile(join(repo, '.driftlock/contracts.json'), JSON.stringify({
+  await writeFile(join(repo, '.inifore/contracts.json'), JSON.stringify({
     repo,
     capturedAt: '2026-01-01T00:00:00.000Z',
     filesScanned: 1,
@@ -178,7 +178,7 @@ test('firstAssetLine renders the first asset', async () => {
     counts: { 'property-access': 1 },
   }, null, 2));
 
-  await writeFile(join(repo, '.driftlock/watch.json'), JSON.stringify([
+  await writeFile(join(repo, '.inifore/watch.json'), JSON.stringify([
     { id: sourceId, url: sourceUrl, kind: 'spec' },
   ], null, 2));
 
@@ -229,16 +229,16 @@ test('firstAssetLine renders an asset priced by the current API shape', async ()
   const args: FixArgs = {
     repo,
     watch: [],
-    baselinePath: join(repo, '.driftlock', 'baseline.json'),
-    contractsPath: join(repo, '.driftlock', 'contracts.json'),
-    outDir: join(repo, '.driftlock'),
+    baselinePath: join(repo, '.inifore', 'baseline.json'),
+    contractsPath: join(repo, '.inifore', 'contracts.json'),
+    outDir: join(repo, '.inifore'),
     update: false,
     quiet: true,
     agent: `node ${agentPath}`,
     base: 'HEAD',
     test: 'node --test test/',
     maxRounds: 2,
-    allowDirty: true, // .driftlock write before preflight would not happen; but we run inside
+    allowDirty: true, // .inifore write before preflight would not happen; but we run inside
     prepareOnly: false,
   };
 
@@ -264,7 +264,7 @@ test('fix loop: allows agent-localized remediation when no deterministic impacts
   await git(repo, ['config', 'user.name', 'Test']);
   await mkdir(join(repo, 'src'), { recursive: true });
   await mkdir(join(repo, 'test'), { recursive: true });
-  await mkdir(join(repo, '.driftlock'), { recursive: true });
+  await mkdir(join(repo, '.inifore'), { recursive: true });
 
   await writeFile(join(repo, 'package.json'), JSON.stringify({
     name: 'demo', private: true, type: 'module', scripts: { test: 'node --test test/' },
@@ -304,19 +304,19 @@ test('formatCost prints a numeric purchase cost', () => {
   const sourceId = 'Stripe:spec';
   const sourceUrl = 'http://spec.local/spec.json';
   const specBody = JSON.stringify({ openapi: '3.0.0', paths: {} });
-  await writeFile(join(repo, '.driftlock/baseline.json'), JSON.stringify({
+  await writeFile(join(repo, '.inifore/baseline.json'), JSON.stringify({
     version: 1, updatedAt: '2026-01-01T00:00:00.000Z',
     sources: { [sourceId]: { url: sourceUrl, kind: 'spec', etag: null, hash: 'h', body: specBody, fetchedAt: '2026-01-01T00:00:00.000Z' } },
   }, null, 2));
-  await writeFile(join(repo, '.driftlock/contracts.json'), JSON.stringify({ repo, capturedAt: '2026-01-01T00:00:00.000Z', filesScanned: 1, contracts: [], counts: {} }, null, 2));
-  await writeFile(join(repo, '.driftlock/watch.json'), JSON.stringify([{ id: sourceId, url: sourceUrl, kind: 'spec' }], null, 2));
+  await writeFile(join(repo, '.inifore/contracts.json'), JSON.stringify({ repo, capturedAt: '2026-01-01T00:00:00.000Z', filesScanned: 1, contracts: [], counts: {} }, null, 2));
+  await writeFile(join(repo, '.inifore/watch.json'), JSON.stringify([{ id: sourceId, url: sourceUrl, kind: 'spec' }], null, 2));
 
   const args: FixArgs = {
     repo,
     watch: [],
-    baselinePath: join(repo, '.driftlock', 'baseline.json'),
-    contractsPath: join(repo, '.driftlock', 'contracts.json'),
-    outDir: join(repo, '.driftlock'),
+    baselinePath: join(repo, '.inifore', 'baseline.json'),
+    contractsPath: join(repo, '.inifore', 'contracts.json'),
+    outDir: join(repo, '.inifore'),
     update: false,
     quiet: true,
     agent: `node ${agentPath}`,
@@ -368,9 +368,9 @@ test('formatCost prints the amount from the current API shape', () => { assert.e
   const args: FixArgs = {
     repo,
     watch: [],
-    baselinePath: join(repo, '.driftlock', 'baseline.json'),
-    contractsPath: join(repo, '.driftlock', 'contracts.json'),
-    outDir: join(repo, '.driftlock'),
+    baselinePath: join(repo, '.inifore', 'baseline.json'),
+    contractsPath: join(repo, '.inifore', 'contracts.json'),
+    outDir: join(repo, '.inifore'),
     update: false,
     quiet: true,
     agent: `node ${agentPath}`,

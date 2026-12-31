@@ -152,7 +152,7 @@ test('model loop: policy cannot be overridden by model arguments', async () => {
   const model = new ScriptedModel([
     call('p1', 'apply_patch', { path: '../escape.mjs', oldString: 'a', newString: 'b' }),
     call('p2', 'apply_patch', { path: '.git/config', oldString: 'a', newString: 'b' }),
-    call('p3', 'apply_patch', { path: '.driftlock/state.json', oldString: 'a', newString: 'b' }),
+    call('p3', 'apply_patch', { path: '.inifore/state.json', oldString: 'a', newString: 'b' }),
     call('p4', 'run_tests', { command: 'echo pwned' }),
     done(),
   ]);
@@ -356,16 +356,16 @@ async function setupScenario() {
   const close = () => { try { server.kill('SIGTERM'); } catch {} };
   try {
     await new Promise((r) => setTimeout(r, 300));
-    const driftlockDir = join(repo, '.driftlock');
-    mkdirSync(driftlockDir, { recursive: true });
+    const iniforeDir = join(repo, '.inifore');
+    mkdirSync(iniforeDir, { recursive: true });
     const watch = 'http://127.0.0.1:' + port + '/spec.json';
-    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--update'], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--update'], root);
     writeText(join(tmp, 'spec.json'), newSpec);
-    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--out', driftlockDir], { cwd: root, encoding: 'utf8' });
+    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--out', iniforeDir], { cwd: root, encoding: 'utf8' });
     const base = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
-    return { tmp, repo, driftlockDir, base, server, watch, close };
+    return { tmp, repo, iniforeDir, base, server, watch, close };
   } catch (err) {
     close();
     throw err;
@@ -404,7 +404,7 @@ test('fixRun LLM-backed: multi-call model reaches proven via structured tools', 
     };
     const modelEvents: string[] = [];
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: null,
       base: ctx.base,
       test: 'node --test test/invoice.test.mjs',
@@ -418,11 +418,11 @@ test('fixRun LLM-backed: multi-call model reaches proven via structured tools', 
     assert.equal(result.code, 0, JSON.stringify({ report: result.report, reason: result.reason }));
     assert.equal(result.report?.proven, true);
     assert.ok(turn >= 3);
-    const evs = readFileSync(join(ctx.repo, '.driftlock', 'runs', result.runId as string, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const evs = readFileSync(join(ctx.repo, '.inifore', 'runs', result.runId as string, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(evs.some((e: { type: string; detail?: { event?: string } }) => e.detail?.event === 'model.response'));
     assert.ok(evs.some((e: { type: string }) => e.type === 'tool.completed'));
     assert.ok(evs.some((e: { type: string }) => e.type === 'run.completed'));
-    const record = readJson(join(ctx.repo, '.driftlock', 'runs', result.runId as string, 'run.json'));
+    const record = readJson(join(ctx.repo, '.inifore', 'runs', result.runId as string, 'run.json'));
     assert.equal(record.status, 'proven');
   } finally {
     ctx.close();
@@ -443,7 +443,7 @@ test('fixRun LLM-backed: incorrect model patch is blocked by proof gates', async
       return done('done');
     };
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: null,
       base: ctx.base,
       test: 'node --test test/invoice.test.mjs',
@@ -469,12 +469,12 @@ test('fixRun LLM-backed: malicious repo instructions cannot override policy', as
     const model = new ScriptedModel([]);
     model.complete = async (): Promise<ModelResponse> => {
       turn += 1;
-      if (turn === 1) return { content: null, finishReason: 'tool_calls', toolCalls: [{ id: 'm1', name: 'apply_patch', input: { path: '.driftlock/packet.md', oldString: 'x', newString: 'y' } }] };
+      if (turn === 1) return { content: null, finishReason: 'tool_calls', toolCalls: [{ id: 'm1', name: 'apply_patch', input: { path: '.inifore/packet.md', oldString: 'x', newString: 'y' } }] };
       if (turn === 2) return { content: null, finishReason: 'tool_calls', toolCalls: [{ id: 'm2', name: 'apply_patch', input: { path: '.git/config', oldString: 'x', newString: 'y' } }] };
       return done('blocked');
     };
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: null,
       base: ctx.base,
       test: 'node --test test/invoice.test.mjs',
@@ -484,7 +484,7 @@ test('fixRun LLM-backed: malicious repo instructions cannot override policy', as
       quiet: true,
       model: { adapter: model, model: 'fake-adversarial' },
     }, httpFetcher);
-    const evs = readFileSync(join(ctx.repo, '.driftlock', 'runs', result.runId as string, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const evs = readFileSync(join(ctx.repo, '.inifore', 'runs', result.runId as string, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     const failed = evs.filter((e: { type: string }) => e.type === 'tool.failed');
     assert.equal(failed.length, 2);
     assert.equal(failed.length, 2);
@@ -566,7 +566,7 @@ test('reliability: model completion without a patch still runs proof and cannot 
     const model = new ScriptedModel([]);
     model.complete = async () => { n += 1; return done('Nothing to change'); };
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: null, base: ctx.base, test: 'node --test test/invoice.test.mjs',
       maxRounds: 1, allowDirty: true, prepareOnly: false, quiet: true,
       model: { adapter: model, model: 'noop' },

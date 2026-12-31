@@ -7,18 +7,19 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createBackendHandler } from '../src/backend/api.ts';
 import { loadConfig, type WebConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import type { Database } from '../src/backend/db.ts';
 import { startWorker, type Worker } from '../src/backend/jobs.ts';
 import { createHandlers } from '../src/backend/worker.ts';
 import { git } from '../src/backend/workspaces.ts';
 import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE } from '../src/backend/auth.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 
 const FIXTURE = join(import.meta.dirname, '..', 'examples', 'stripe-webhook-demo');
 const AGENT = join(import.meta.dirname, 'fixtures', 'webhook-agent.mjs');
 
 interface Harness {
   base: string;
-  db: ReturnType<typeof openDatabase>;
+  db: Database;
   config: WebConfig;
   worker: Worker;
   repo: string;
@@ -70,7 +71,7 @@ async function startHarness(extraEnv: Record<string, string | undefined> = {}): 
     DRIFTLOCK_TEST_CMD: 'node --test test/webhook.test.mjs',
     ...extraEnv,
   });
-  const db = openDatabase(':memory:');
+  const db = await openTestDatabase();
   const worker = startWorker(db, {
     handlers: createHandlers({ db, config }),
     timeoutMs: 120_000,
@@ -96,7 +97,7 @@ async function startHarness(extraEnv: Record<string, string | undefined> = {}): 
       await worker.stop();
       await new Promise<void>((resolve) => app.close(() => resolve()));
       await new Promise<void>((resolve) => specServer.close(() => resolve()));
-      db.close();
+      await db.close();
       await rm(root, { recursive: true, force: true });
     },
   };
@@ -114,8 +115,8 @@ test('product API: Stripe webhook change detected, explained, fixed in source, a
   const h = await startHarness();
   t.after(async () => { await h.stop(); });
 
-  const user = ensureLocalUser(h.db);
-  const session = createSession(h.db, user.id);
+  const user = await ensureLocalUser(h.db);
+  const session = await createSession(h.db, user.id);
   const cookie = `${SESSION_COOKIE}=${session.token}`;
   const csrf = csrfFor(h.config.secret, session.session.id);
   const post = (path: string, body: Record<string, unknown> = {}) =>
@@ -127,7 +128,7 @@ test('product API: Stripe webhook change detected, explained, fixed in source, a
 
   const repoResponse = await post('/api/v1/repos/local', { path: h.repo, name: 'stripe-webhook-demo' });
   assert.equal(repoResponse.status, 201);
-  const repoId = String((h.db.prepare("SELECT id FROM repos WHERE full_name = 'stripe-webhook-demo'").get() as { id: string }).id);
+  const repoId = String((await h.db.get('SELECT id FROM repos WHERE full_name = $1', ['stripe-webhook-demo']) as { id: string }).id);
 
   const settings = await post(`/api/v1/repos/${repoId}/settings`, {
     test_cmd: 'node --test test/webhook.test.mjs', agent_cmd: '', agent_provider: 'opencode', agent_model: 'scripted', max_rounds: '2',
@@ -141,13 +142,13 @@ test('product API: Stripe webhook change detected, explained, fixed in source, a
 
   await post(`/api/v1/repos/${repoId}/sync`);
   await drain(h.worker);
-  assert.equal(h.db.prepare('SELECT COUNT(*) AS n FROM drift_events').get()?.n, 0, 'baseline sync must not emit a change');
+  assert.equal(Number((await h.db.get('SELECT COUNT(*) AS n FROM drift_events'))?.n), 0, 'baseline sync must not emit a change');
 
   await h.pullSpec('after');
   await post(`/api/v1/repos/${repoId}/sync`);
   await drain(h.worker);
 
-  const drift = h.db.prepare('SELECT * FROM drift_events').get() as { id: string; severity: string; impacts: string };
+  const drift = await h.db.get('SELECT * FROM drift_events') as { id: string; severity: string; impacts: string };
   assert.ok(drift, 'spec swap must create a drift event');
   assert.equal(drift.severity, 'breaking');
   const impacts = JSON.parse(drift.impacts) as Array<{ contract: { file: string; line: number }; field: { path: string; line: number } }>;
@@ -167,7 +168,7 @@ test('product API: Stripe webhook change detected, explained, fixed in source, a
   const investigate = await post(`/api/v1/changes/${drift.id}/investigate`);
   assert.equal(investigate.status, 202);
   await drain(h.worker);
-  const investigation = h.db.prepare('SELECT status, classification, confidence, summary FROM investigations WHERE drift_id = ?').get(drift.id) as {
+  const investigation = await h.db.get('SELECT status, classification, confidence, summary FROM investigations WHERE drift_id = $1', [drift.id]) as {
     status: string; classification: string; confidence: string; summary: string;
   };
   assert.equal(investigation.status, 'succeeded');
@@ -178,7 +179,7 @@ test('product API: Stripe webhook change detected, explained, fixed in source, a
   const remediate = await post(`/api/v1/changes/${drift.id}/remediate`);
   assert.equal(remediate.status, 202);
   await drain(h.worker);
-  const remediation = h.db.prepare('SELECT status, report, diff, changed_files, error FROM remediations WHERE drift_id = ?').get(drift.id) as {
+  const remediation = await h.db.get('SELECT status, report, diff, changed_files, error FROM remediations WHERE drift_id = $1', [drift.id]) as {
     status: string; report: string; diff: string; changed_files: string; error: string | null;
   };
   assert.equal(remediation.status, 'proven', String(remediation.error ?? ''));
@@ -219,8 +220,8 @@ test('autopilot: a sync alone runs investigate, fix, proof without manual API ac
   const h = await startHarness({ DRIFTLOCK_AUTOPILOT: '1' });
   t.after(async () => { await h.stop(); });
 
-  const user = ensureLocalUser(h.db);
-  const session = createSession(h.db, user.id);
+  const user = await ensureLocalUser(h.db);
+  const session = await createSession(h.db, user.id);
   const cookie = `${SESSION_COOKIE}=${session.token}`;
   const csrf = csrfFor(h.config.secret, session.session.id);
   const post = (path: string, body: Record<string, unknown> = {}) =>
@@ -231,13 +232,13 @@ test('autopilot: a sync alone runs investigate, fix, proof without manual API ac
     });
 
   assert.equal((await post('/api/v1/repos/local', { path: h.repo, name: 'autopilot-repo' })).status, 201);
-  const repoId = String((h.db.prepare("SELECT id FROM repos WHERE full_name = 'autopilot-repo'").get() as { id: string }).id);
+  const repoId = String((await h.db.get('SELECT id FROM repos WHERE full_name = $1', ['autopilot-repo']) as { id: string }).id);
   assert.equal((await post(`/api/v1/repos/${repoId}/settings`, { test_cmd: 'node --test test/webhook.test.mjs', max_rounds: '2' })).status, 200);
   assert.equal((await post(`/api/v1/repos/${repoId}/sources`, { url: h.specUrl, provider: 'Stripe', kind: 'spec', label: 'local' })).status, 201);
 
   await post(`/api/v1/repos/${repoId}/sync`);
   await drain(h.worker);
-  assert.equal(h.db.prepare('SELECT COUNT(*) AS n FROM drift_events').get()?.n, 0);
+  assert.equal(Number((await h.db.get('SELECT COUNT(*) AS n FROM drift_events'))?.n), 0);
 
   // Trigger only a sync; autopilot must drive investigation and remediation itself.
   await h.pullSpec('after');
@@ -249,11 +250,11 @@ test('autopilot: a sync alone runs investigate, fix, proof without manual API ac
   }
   assert.ok(ticks >= 3, 'sync -> investigate -> remediate should each run as background jobs');
 
-  const drift = h.db.prepare('SELECT id FROM drift_events').get() as { id: string };
-  const investigation = h.db.prepare('SELECT status, classification FROM investigations WHERE drift_id = ?').get(drift.id) as { status: string; classification: string };
+  const drift = await h.db.get('SELECT id FROM drift_events') as { id: string };
+  const investigation = await h.db.get('SELECT status, classification FROM investigations WHERE drift_id = $1', [drift.id]) as { status: string; classification: string };
   assert.equal(investigation.status, 'succeeded');
   assert.equal(investigation.classification, 'affected');
-  const remediation = h.db.prepare('SELECT status, report FROM remediations WHERE drift_id = ?').get(drift.id) as { status: string; report: string };
+  const remediation = await h.db.get('SELECT status, report FROM remediations WHERE drift_id = $1', [drift.id]) as { status: string; report: string };
   assert.equal(remediation.status, 'proven');
   assert.equal(JSON.parse(remediation.report).proven, true);
 });

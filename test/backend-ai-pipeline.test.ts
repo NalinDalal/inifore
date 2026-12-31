@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { loadConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import type { Database } from '../src/backend/db.ts';
 import { investigateDrift } from '../src/backend/pipeline/investigate.ts';
 import { remediateDrift } from '../src/backend/pipeline/remediate.ts';
 import { resolveAiForRun, saveByokCredential, setWorkspaceAiMode } from '../src/backend/ai/credentials.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 
 const exec = promisify(execFile);
 const FIXTURE = join(import.meta.dirname, '..', 'examples', 'stripe-demo');
@@ -30,7 +31,7 @@ function chatCompletion(body: Record<string, unknown>): Response {
 test('hosted BYOK pipeline: investigate, remediate, enforce proof gates and record usage without an external agent command', { timeout: 180_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'dl-hosted-ai-'));
   const repo = join(root, 'repo');
-  const db = openDatabase(':memory:');
+  const db: Database = await openTestDatabase();
   try {
     await cp(join(FIXTURE, 'repo'), repo, { recursive: true });
     await git(repo, ['init', '-q']);
@@ -53,12 +54,12 @@ test('hosted BYOK pipeline: investigate, remediate, enforce proof gates and reco
       OPENAI_API_KEY: undefined,
       OPENAI_MODEL: undefined,
     });
-    db.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('u1', 'u1', new Date().toISOString());
-    db.prepare(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at, test_cmd)
-      VALUES ('r1', 'u1', 'local', 'o', 'r', 'o/r', ?, 'main', 1, ?, 'node --test test/')`).run(repo, new Date().toISOString());
-    db.prepare(`INSERT INTO evidence (id, repo_id, source_id, provider, kind, hash, fetched_at, url, body)
-      VALUES ('ev1', 'r1', ?, 'Stripe', 'spec', 'oldhash', ?, 'http://127.0.0.1:9/spec.json', ?)`)
-      .run(sourceId, new Date().toISOString(), oldSpec);
+    await db.run('INSERT INTO users (id, login, created_at) VALUES ($1, $2, $3)', ['u1', 'u1', new Date().toISOString()]);
+    await db.run(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at, test_cmd)
+      VALUES ('r1', 'u1', 'local', 'o', 'r', 'o/r', $1, 'main', TRUE, $2, 'node --test test/')`, [repo, new Date().toISOString()]);
+    await db.run(`INSERT INTO evidence (id, repo_id, source_id, provider, kind, hash, fetched_at, url, body)
+      VALUES ('ev1', 'r1', $1, 'Stripe', 'spec', 'oldhash', $2, 'http://127.0.0.1:9/spec.json', $3)`,
+      [sourceId, new Date().toISOString(), oldSpec]);
 
     const event = {
       id: 'Stripe:spec:sandbox#oldhash..newhash',
@@ -69,9 +70,9 @@ test('hosted BYOK pipeline: investigate, remediate, enforce proof gates and reco
       after: { snapshotId: 'Stripe:spec#newhash', hash: 'newhash', fetchedAt: new Date().toISOString(), url: 'http://127.0.0.1:9/spec.json' },
       drift: events, citations: [sourceId],
     };
-    db.prepare(`INSERT INTO drift_events (id, repo_id, user_id, provider, event_key, source_id, source_kind, summary, severity, detected_at, payload, impacts, created_at)
-      VALUES ('d1', 'r1', 'u1', 'Stripe', 'k1', ?, 'spec', 'Stripe: 1 breaking, 2 info', 'breaking', ?, ?, ?, ?)`)
-      .run(sourceId, event.detectedAt, JSON.stringify(event), JSON.stringify(impacts), event.detectedAt);
+    await db.run(`INSERT INTO drift_events (id, repo_id, user_id, provider, event_key, source_id, source_kind, summary, severity, detected_at, payload, impacts, created_at)
+      VALUES ('d1', 'r1', 'u1', 'Stripe', 'k1', $1, 'spec', 'Stripe: 1 breaking, 2 info', 'breaking', $2, $3, $4, $5)`,
+      [sourceId, event.detectedAt, JSON.stringify(event), JSON.stringify(impacts), event.detectedAt]);
 
     await mkdir(join(root, 'runs', 'r1'), { recursive: true });
     await writeFile(join(root, 'runs', 'r1', 'contracts.json'), JSON.stringify({
@@ -84,11 +85,11 @@ test('hosted BYOK pipeline: investigate, remediate, enforce proof gates and reco
       counts: { 'property-access': 1 },
     }, null, 2));
 
-    saveByokCredential(db, {
+    await saveByokCredential(db, {
       userId: 'u1', provider: 'openai', model: 'gpt-4o-mini',
       apiKey: 'sk-test-hosted-key-abcdef', secret: config.secret,
     });
-    setWorkspaceAiMode(db, 'u1', 'byok');
+    await setWorkspaceAiMode(db, 'u1', 'byok');
 
     const decision = {
       repo: 'o/r', eventId: event.id, provider: 'Stripe', classification: 'affected',
@@ -96,24 +97,24 @@ test('hosted BYOK pipeline: investigate, remediate, enforce proof gates and reco
       citations: [sourceId], impactedFiles: ['src/invoice.mjs'], nextAction: 'remediate',
     };
     const invFetch: typeof fetch = async () => chatCompletion({ role: 'assistant', content: JSON.stringify(decision) });
-    const aiInvestigate = resolveAiForRun({
+    const aiInvestigate = await resolveAiForRun({
       db, config, userId: 'u1', repoId: 'r1', driftId: 'd1', stage: 'investigate', fetchImpl: invFetch,
     });
     assert.equal(aiInvestigate?.mode, 'byok');
 
     const invResult = await investigateDrift(
       { db, config, agentCmd: 'false', ai: aiInvestigate },
-      db.prepare('SELECT * FROM drift_events WHERE id = ?').get('d1') as Parameters<typeof investigateDrift>[1],
-      db.prepare('SELECT * FROM repos WHERE id = ?').get('r1') as Parameters<typeof investigateDrift>[2],
+      await db.get('SELECT * FROM drift_events WHERE id = $1', ['d1']) as Parameters<typeof investigateDrift>[1],
+      await db.get('SELECT * FROM repos WHERE id = $1', ['r1']) as Parameters<typeof investigateDrift>[2],
       () => {},
     );
     assert.equal(invResult.classification, 'affected');
     assert.equal(invResult.status, 'succeeded');
-    const invUsage = db.prepare('SELECT * FROM ai_usage WHERE user_id = ? AND stage = ?').all('u1', 'investigate') as Array<{ total_tokens: number; mode: string }>;
+    const invUsage = await db.all('SELECT * FROM ai_usage WHERE user_id = $1 AND stage = $2', ['u1', 'investigate']) as Array<{ total_tokens: number; mode: string }>;
     assert.equal(invUsage.length, 1);
-    assert.equal(invUsage[0]?.total_tokens, 150);
+    assert.equal(Number(invUsage[0]?.total_tokens), 150);
     assert.equal(invUsage[0]?.mode, 'byok');
-    const invMeta = db.prepare('SELECT run_meta FROM investigations WHERE drift_id = ?').get('d1') as { run_meta: string };
+    const invMeta = await db.get('SELECT run_meta FROM investigations WHERE drift_id = $1', ['d1']) as { run_meta: string };
     assert.match(invMeta.run_meta, /hosted:byok:openai/);
     assert.doesNotMatch(invMeta.run_meta, /sk-test-hosted-key/);
 
@@ -141,28 +142,28 @@ test('hosted BYOK pipeline: investigate, remediate, enforce proof gates and reco
       }
       return chatCompletion({ role: 'assistant', content: 'done' });
     };
-    const aiRemediate = resolveAiForRun({
+    const aiRemediate = await resolveAiForRun({
       db, config, userId: 'u1', repoId: 'r1', driftId: 'd1', stage: 'remediate', fetchImpl: remFetch,
     });
     const remResult = await remediateDrift(
       { db, config, agentCmd: 'false', ai: aiRemediate },
-      db.prepare('SELECT * FROM drift_events WHERE id = ?').get('d1') as Parameters<typeof remediateDrift>[1],
-      db.prepare('SELECT * FROM repos WHERE id = ?').get('r1') as Parameters<typeof remediateDrift>[2],
+      await db.get('SELECT * FROM drift_events WHERE id = $1', ['d1']) as Parameters<typeof remediateDrift>[1],
+      await db.get('SELECT * FROM repos WHERE id = $1', ['r1']) as Parameters<typeof remediateDrift>[2],
       () => {},
     );
-    assert.equal(remResult.proven, true, `remediation report: ${(db.prepare('SELECT report, error FROM remediations WHERE drift_id = ?').get('d1') as { report: string | null; error: string | null }).report?.slice(0, 1200) ?? ''}`);
+    assert.equal(remResult.proven, true, `remediation report: ${((await db.get('SELECT report, error FROM remediations WHERE drift_id = $1', ['d1'])) as { report: string | null; error: string | null } | undefined)?.report?.slice(0, 1200) ?? ''}`);
     assert.equal(remResult.status, 'proven');
     assert.equal(remResult.gates, 3);
-    const remRow = db.prepare('SELECT report, agent_cmd FROM remediations WHERE drift_id = ?').get('d1') as { report: string; agent_cmd: string };
+    const remRow = await db.get('SELECT report, agent_cmd FROM remediations WHERE drift_id = $1', ['d1']) as { report: string; agent_cmd: string };
     assert.match(remRow.agent_cmd, /hosted:byok:openai/);
     assert.doesNotMatch(remRow.agent_cmd, /sk-test-hosted-key/);
     const report = JSON.parse(remRow.report) as { proven: boolean; proof: { gates: Array<{ name: string; passed: boolean }> }; integrity: { preserved: boolean } };
     assert.equal(report.proven, true);
     assert.deepEqual(report.proof.gates.map((g) => `${g.name}:${g.passed}`), ['red:true', 'green:true', 'conformance:true']);
     assert.equal(report.integrity.preserved, true);
-    assert.ok((db.prepare('SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = ? AND stage = ?').get('u1', 'remediate') as { n: number }).n >= 1);
+    assert.ok(Number((await db.get('SELECT COUNT(*) AS n FROM ai_usage WHERE user_id = $1 AND stage = $2', ['u1', 'remediate']) as { n: string }).n) >= 1);
   } finally {
-    db.close();
+    await db.close();
     await rm(root, { recursive: true, force: true });
   }
 });

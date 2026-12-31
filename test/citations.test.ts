@@ -44,7 +44,7 @@ test('a cited line verifies against any changed field, not only the first', asyn
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { verifyLocations } = await import('../src/backend/pipeline/shared.ts');
-  const dir = await mkdtemp(join(tmpdir(), 'driftlock-verify-'));
+  const dir = await mkdtemp(join(tmpdir(), 'inifore-verify-'));
   try {
     await writeFile(join(dir, 'client.ts'), [
       'const body = await response.json();',

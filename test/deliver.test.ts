@@ -7,7 +7,7 @@ test('buildPrPackage includes evidence and caveats', () => {
   const report: RemediationReport = {
     proven: true,
     rounds: [{ round: 1, testExit: 0, proof: { proven: true, gates: [] }, note: 'proven' }],
-    changedFiles: ['src/report.mjs', 'test/report.test.mjs', '.driftlock/remediation.json'],
+    changedFiles: ['src/report.mjs', 'test/report.test.mjs', '.inifore/remediation.json'],
     integrity: { preserved: true, missingTitles: [], addedTitles: ['new shape'] },
     proof: { proven: true, gates: [
       { name: 'red', passed: true, detail: 'red ok' },
@@ -22,5 +22,5 @@ test('buildPrPackage includes evidence and caveats', () => {
   assert.match(pkg.body, /Unverified \/ caveats/);
   assert.match(pkg.body, /No live API integration/);
   assert.match(pkg.body, /does not merge or deploy automatically/);
-  assert.doesNotMatch(pkg.body, /`\.driftlock\/remediation\.json`/);
+  assert.doesNotMatch(pkg.body, /`\.inifore\/remediation\.json`/);
 });

@@ -8,10 +8,11 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { createBackendHandler } from '../src/backend/api.ts';
 import { loadConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+
 import { startWorker } from '../src/backend/jobs.ts';
 import { createHandlers } from '../src/backend/worker.ts';
 import { createApiKey } from '../src/backend/ai/credentials.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 
 const exec = promisify(execFile);
 
@@ -48,7 +49,7 @@ test('SSE interruption: job continues after disconnect and reconnect snapshot re
   if (!specAddr || typeof specAddr === 'string') throw new Error('no spec port');
   const specUrl = `http://127.0.0.1:${specAddr.port}/spec.json`;
 
-  const db = openDatabase(':memory:');
+  const db = await openTestDatabase();
   const config = loadConfig({
     DRIFTLOCK_SECRET: 'sse-test-secret',
     DRIFTLOCK_DATA_DIR: dataDir,
@@ -69,7 +70,7 @@ test('SSE interruption: job continues after disconnect and reconnect snapshot re
   try {
     await mkdir(join(workspace, 'src'), { recursive: true });
     await writeFile(join(workspace, 'src', 'users.mjs'), "export async function f(){ const r = await fetch('https://api.stripe.com/v1/customers/1'); const b = await r.json(); return b.id; }\n");
-    await writeFile(join(workspace, '.driftlockrc.json'), JSON.stringify({ sources: [{ provider: 'Stripe', kind: 'spec', label: 'local', url: specUrl }] }));
+    await writeFile(join(workspace, '.iniforerc.json'), JSON.stringify({ sources: [{ provider: 'Stripe', kind: 'spec', label: 'local', url: specUrl }] }));
     await exec('git', ['init', '-q'], { cwd: workspace });
     await exec('git', ['config', 'user.email', 'test@example.com'], { cwd: workspace });
     await exec('git', ['config', 'user.name', 'Test'], { cwd: workspace });
@@ -77,10 +78,10 @@ test('SSE interruption: job continues after disconnect and reconnect snapshot re
     await exec('git', ['commit', '-qm', 'initial'], { cwd: workspace });
 
     const now = new Date().toISOString();
-    db.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('u1', 'u1', now);
-    db.prepare(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
-      VALUES ('r1', 'u1', 'local', 'o', 'r', 'o/r', ?, 'main', 1, ?)`).run(workspace, now);
-    const { rawKey } = createApiKey(db, { userId: 'u1', name: 'sse-writer', scopes: ['write'] });
+    await db.run('INSERT INTO users (id, login, created_at) VALUES ($1, $2, $3)', ['u1', 'u1', now]);
+    await db.run(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
+      VALUES ('r1', 'u1', 'local', 'o', 'r', 'o/r', $1, 'main', TRUE, $2)`, [workspace, now]);
+    const { rawKey } = await createApiKey(db, { userId: 'u1', name: 'sse-writer', scopes: ['write'] });
     const headers = { authorization: `Bearer ${rawKey}`, 'content-type': 'application/json' };
 
     const queued = await (await fetch(`${base}/api/v1/repos/r1/sync`, { method: 'POST', headers, body: JSON.stringify({}) })).json();
@@ -128,13 +129,13 @@ test('SSE interruption: job continues after disconnect and reconnect snapshot re
     assert.match(buf2, /succeeded/);
     await reader2.cancel();
 
-    const syncJobs = db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE type = 'sync_repo'").get() as { n: number };
-    assert.equal(syncJobs.n, 1, 'exactly one sync job row: disconnect/reconnect must not duplicate work');
+    const syncJobs = await db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'sync_repo'") as { n: string };
+    assert.equal(Number(syncJobs.n), 1, 'exactly one sync job row: disconnect/reconnect must not duplicate work');
   } finally {
     await worker.stop();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await new Promise<void>((resolve) => specServer.close(() => resolve()));
-    db.close();
+    await db.close();
     await rm(root, { recursive: true, force: true });
   }
 });

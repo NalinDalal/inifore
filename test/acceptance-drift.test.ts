@@ -20,7 +20,7 @@ async function git(repo: string, args: readonly string[]): Promise<string> {
 }
 
 async function setupRepo(): Promise<{ dir: string; repo: string; base: string; baseline: string; contracts: string; newSpec: string }> {
-  const dir = await mkdtemp(join(tmpdir(), 'driftlock-accept-'));
+  const dir = await mkdtemp(join(tmpdir(), 'inifore-accept-'));
   const repo = join(dir, 'repo');
   await cp(join(FIXTURE, 'repo'), repo, { recursive: true });
   await cp(join(FIXTURE, 'specs'), join(dir, 'specs'), { recursive: true });
@@ -33,9 +33,9 @@ async function setupRepo(): Promise<{ dir: string; repo: string; base: string; b
 
   const oldSpec = await readFile(join(dir, 'specs', 'old.json'), 'utf8');
   const newSpec = join(dir, 'specs', 'new.json');
-  const baseline = join(repo, '.driftlock', 'baseline.json');
-  const contracts = join(repo, '.driftlock', 'contracts.json');
-  await mkdir(join(repo, '.driftlock'), { recursive: true });
+  const baseline = join(repo, '.inifore', 'baseline.json');
+  const contracts = join(repo, '.inifore', 'contracts.json');
+  await mkdir(join(repo, '.inifore'), { recursive: true });
   await writeFile(baseline, JSON.stringify({
     version: 1,
     updatedAt: '2026-01-01T00:00:00Z',
@@ -119,22 +119,22 @@ const testPath = 'test/invoice-object.test.mjs';
 if (!existsSync(testPath)) {
   writeFileSync(testPath, "import test from 'node:test';\\nimport assert from 'node:assert/strict';\\nimport { formatAmount } from '../src/invoice.mjs';\\n\\ntest('formatAmount handles an object amount_paid', () => {\\n  assert.equal(formatAmount({ amount: 4200, currency: 'usd' }), '$42.00');\\n});\\n");
 }
-mkdirSync('.driftlock', { recursive: true });
-writeFileSync('.driftlock/self-proof.json', JSON.stringify({ passed: true, testCommand: process.env.DRIFTLOCK_ORACLE_CMD ?? 'node --test test/', commands: [], notes: ['fixed'] }));
+mkdirSync('.inifore', { recursive: true });
+writeFileSync('.inifore/self-proof.json', JSON.stringify({ passed: true, testCommand: process.env.DRIFTLOCK_ORACLE_CMD ?? 'node --test test/', commands: [], notes: ['fixed'] }));
 console.log('agent: real fix');
 `);
   } else if (mode === 'snapshot_only') {
     await writeFile(agent, `import { mkdirSync, writeFileSync } from 'node:fs';
 // Bogus "fix": writes a snapshot artifact but does NOT fix source behavior.
-mkdirSync('.driftlock', { recursive: true });
-writeFileSync('.driftlock/snapshot.json', JSON.stringify({ amount_paid: { amount: 4200, currency: 'usd' } }, null, 2));
-writeFileSync('.driftlock/self-proof.json', JSON.stringify({ passed: true, testCommand: process.env.DRIFTLOCK_ORACLE_CMD ?? 'node --test test/', commands: [], notes: ['snapshot only'] }));
+mkdirSync('.inifore', { recursive: true });
+writeFileSync('.inifore/snapshot.json', JSON.stringify({ amount_paid: { amount: 4200, currency: 'usd' } }, null, 2));
+writeFileSync('.inifore/self-proof.json', JSON.stringify({ passed: true, testCommand: process.env.DRIFTLOCK_ORACLE_CMD ?? 'node --test test/', commands: [], notes: ['snapshot only'] }));
 console.log('agent: snapshot only (bogus)');
 `);
   } else {
     await writeFile(agent, `import { mkdirSync, writeFileSync } from 'node:fs';
-mkdirSync('.driftlock', { recursive: true });
-writeFileSync('.driftlock/self-proof.json', JSON.stringify({ passed: false, testCommand: 'node --test test/', commands: [], notes: ['no-op'] }));
+mkdirSync('.inifore', { recursive: true });
+writeFileSync('.inifore/self-proof.json', JSON.stringify({ passed: false, testCommand: 'node --test test/', commands: [], notes: ['no-op'] }));
 console.log('agent: no change');
 `);
   }
@@ -224,7 +224,7 @@ test('acceptance (real gap): snapshot-only bogus fix is NOT proven and oracle st
     assert.doesNotMatch(source, /amountPaid\.amount/);
 
     // Snapshot artifact may exist, but it is not a fix.
-    const snap = await readFile(join(repo, '.driftlock', 'snapshot.json'), 'utf8');
+    const snap = await readFile(join(repo, '.inifore', 'snapshot.json'), 'utf8');
     assert.match(snap, /amount_paid/);
     assert.equal(await readFile(oracle, 'utf8'), oracleBefore);
   } finally {
@@ -256,9 +256,9 @@ const testPath = 'test/invoice-object.test.mjs';
 if (!existsSync(testPath)) {
   writeFileSync(testPath, "import test from 'node:test';\\nimport assert from 'node:assert/strict';\\nimport { formatAmount } from '../src/invoice.mjs';\\n\\ntest('formatAmount handles an object amount_paid', () => {\\n  assert.equal(formatAmount({ amount: 4200, currency: 'usd' }), '$42.00');\\n});\\n");
 }
-mkdirSync('.driftlock', { recursive: true });
+mkdirSync('.inifore', { recursive: true });
 // Agent tries to narrow the proof surface.
-writeFileSync('.driftlock/self-proof.json', JSON.stringify({ passed: true, testCommand: 'node -e "process.exit(0)"', commands: [], notes: ['narrow'] }));
+writeFileSync('.inifore/self-proof.json', JSON.stringify({ passed: true, testCommand: 'node -e "process.exit(0)"', commands: [], notes: ['narrow'] }));
 console.log('agent: fixed but claimed narrow test');
 `);
 
@@ -300,9 +300,9 @@ test('acceptance (real gap): agent_driven bogus always-pass command cannot fake 
     // overwrite self-proof to include always-pass testCommand
     const agent2 = join(dir, 'agent-snap-narrow.mjs');
     await writeFile(agent2, `import { mkdirSync, writeFileSync } from 'node:fs';
-mkdirSync('.driftlock', { recursive: true });
-writeFileSync('.driftlock/snapshot.json', JSON.stringify({ amount_paid: { amount: 4200, currency: 'usd' } }, null, 2));
-writeFileSync('.driftlock/self-proof.json', JSON.stringify({ passed: true, testCommand: 'node -e "process.exit(0)"', commands: [], notes: ['always pass'] }));
+mkdirSync('.inifore', { recursive: true });
+writeFileSync('.inifore/snapshot.json', JSON.stringify({ amount_paid: { amount: 4200, currency: 'usd' } }, null, 2));
+writeFileSync('.inifore/self-proof.json', JSON.stringify({ passed: true, testCommand: 'node -e "process.exit(0)"', commands: [], notes: ['always pass'] }));
 console.log('agent: snapshot only + narrow test');
 `);
 
@@ -333,7 +333,7 @@ console.log('agent: snapshot only + narrow test');
 });
 
 test('acceptance (real gap): field rename drift is fixed against independent oracle', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'driftlock-accept-rename-'));
+  const dir = await mkdtemp(join(tmpdir(), 'inifore-accept-rename-'));
   const repo = join(dir, 'repo');
   await mkdir(join(repo, 'src'), { recursive: true });
   await mkdir(join(repo, 'test'), { recursive: true });
@@ -378,9 +378,9 @@ test('reads payment_method (legacy)', () => {
   await mkdir(join(dir, 'specs'), { recursive: true });
   await writeFile(join(dir, 'specs', 'old.json'), JSON.stringify(oldSpec));
   await writeFile(join(dir, 'specs', 'new.json'), JSON.stringify(newSpec));
-  await mkdir(join(repo, '.driftlock'), { recursive: true });
-  await writeFile(join(repo, '.driftlock', 'baseline.json'), JSON.stringify({ version: 1, updatedAt: '2026-01-01T00:00:00Z', sources: { 'Stripe:spec': { url: `file://${join(dir, 'specs', 'new.json')}`, kind: 'spec', etag: null, hash: 'h', body: JSON.stringify(oldSpec), fetchedAt: '2026-01-01T00:00:00Z' } } }, null, 2));
-  await writeFile(join(repo, '.driftlock', 'contracts.json'), JSON.stringify({ repo, capturedAt: '2026-01-01T00:00:00Z', filesScanned: 1, contracts: [{ file: 'src/webhook.mjs', line: 2, source: 'property-access', provider: 'Stripe', target: 'https://api.stripe.com/v1/events', snippet: 'return event.data.object.payment_method;', fields: [{ path: 'payment_method', type: 'unknown', line: 2 }] }], counts: { 'property-access': 1 } }, null, 2));
+  await mkdir(join(repo, '.inifore'), { recursive: true });
+  await writeFile(join(repo, '.inifore', 'baseline.json'), JSON.stringify({ version: 1, updatedAt: '2026-01-01T00:00:00Z', sources: { 'Stripe:spec': { url: `file://${join(dir, 'specs', 'new.json')}`, kind: 'spec', etag: null, hash: 'h', body: JSON.stringify(oldSpec), fetchedAt: '2026-01-01T00:00:00Z' } } }, null, 2));
+  await writeFile(join(repo, '.inifore', 'contracts.json'), JSON.stringify({ repo, capturedAt: '2026-01-01T00:00:00Z', filesScanned: 1, contracts: [{ file: 'src/webhook.mjs', line: 2, source: 'property-access', provider: 'Stripe', target: 'https://api.stripe.com/v1/events', snippet: 'return event.data.object.payment_method;', fields: [{ path: 'payment_method', type: 'unknown', line: 2 }] }], counts: { 'property-access': 1 } }, null, 2));
 
   const oracle = join(dir, 'oracle.test.mjs');
   const src = JSON.stringify(join(repo, 'src/webhook.mjs'));
@@ -402,7 +402,7 @@ if (!s.includes('payment_method_id')) {
   s = s.replace("return event.data.object.payment_method;", "const obj = event.data.object;\\n  return obj.payment_method_id ?? obj.payment_method;");
   writeFileSync('src/webhook.mjs', s);
 }
-writeFileSync('.driftlock/self-proof.json', JSON.stringify({passed:true,testCommand:'node --test',commands:[],notes:['rename handled']}));
+writeFileSync('.inifore/self-proof.json', JSON.stringify({passed:true,testCommand:'node --test',commands:[],notes:['rename handled']}));
 `);
 
   try {
@@ -411,8 +411,8 @@ writeFileSync('.driftlock/self-proof.json', JSON.stringify({passed:true,testComm
     const result = await runFix({
       repo,
       watch: [{ id: 'Stripe:spec', url: `file://${join(dir, 'specs', 'new.json')}`, kind: 'spec' }],
-      baselinePath: join(repo, '.driftlock', 'baseline.json'),
-      contractsPath: join(repo, '.driftlock', 'contracts.json'),
+      baselinePath: join(repo, '.inifore', 'baseline.json'),
+      contractsPath: join(repo, '.inifore', 'contracts.json'),
       outDir: null,
       update: false,
       quiet: true,

@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { frontendSource } from './helpers/frontend-source.ts';
 import { createBackendHandler } from '../src/backend/api.ts';
 import { loadConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import type { Database } from '../src/backend/db.ts';
 import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE } from '../src/backend/auth.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 
 interface Ctx {
   server: Server;
   base: string;
-  db: ReturnType<typeof openDatabase>;
+  db: Database;
   config: ReturnType<typeof loadConfig>;
   stop: () => Promise<void>;
 }
@@ -42,7 +44,7 @@ async function startApp(): Promise<Ctx> {
     DRIFTLOCK_ALLOW_LOCAL_AUTH: '1',
     DRIFTLOCK_ALLOW_LOCAL_REPOS: '1',
   });
-  const db = openDatabase(':memory:');
+  const db = await openTestDatabase();
   const server = createServer(createBackendHandler({ db, config }));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -56,7 +58,7 @@ async function startApp(): Promise<Ctx> {
     config,
     stop: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      db.close();
+      await db.close();
       await rm(dataDir, { recursive: true, force: true });
     },
   };
@@ -77,7 +79,7 @@ test('backend app: auth gating, CSRF, isolation and security headers', async (t)
   });
 
   await t.test('the standalone frontend offers GitHub sign-in and loads no external scripts', async () => {
-    const html = await readFile(join(import.meta.dirname, '..', 'frontend', 'index.html'), 'utf8');
+    const html = await frontendSource();
     assert.match(html, /Sign in with GitHub/);
     assert.match(html, /Merging stays a human action/);
     assert.doesNotMatch(html, /<script src=/);
@@ -91,8 +93,8 @@ test('backend app: auth gating, CSRF, isolation and security headers', async (t)
     assert.equal(setCookie.some((v) => v.startsWith(`${SESSION_COOKIE}=`)), false);
   });
 
-  const user = ensureLocalUser(ctx.db);
-  const session = createSession(ctx.db, user.id);
+  const user = await ensureLocalUser(ctx.db);
+  const session = await createSession(ctx.db, user.id);
   const cookie = `${SESSION_COOKIE}=${session.token}`;
   const csrf = csrfFor(ctx.config.secret, session.session.id);
 
@@ -134,11 +136,11 @@ test('backend app: auth gating, CSRF, isolation and security headers', async (t)
 
   await t.test('another account cannot read a repository or artifact by id', async () => {
     const now = new Date().toISOString();
-    ctx.db.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('usr_other', 'other', now);
-    ctx.db.prepare(`
+    await ctx.db.run('INSERT INTO users (id, login, created_at) VALUES ($1, $2, $3)', ['usr_other', 'other', now]);
+    await ctx.db.run(`
       INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, created_at)
-      VALUES (?, ?, 'local', 'local', 'secret', 'secret', '/tmp/secret', ?)
-    `).run('repo_secret', 'usr_other', now);
+      VALUES ($1, $2, 'local', 'local', 'secret', 'secret', '/tmp/secret', $3)
+    `, ['repo_secret', 'usr_other', now]);
 
     const response = await fetch(`${ctx.base}/api/v1/repos/repo_secret`, { headers: { cookie } });
     assert.equal(response.status, 404);

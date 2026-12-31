@@ -220,7 +220,7 @@ test('unknown providers are surfaced as unresolved with an actionable reason', a
     const unresolved = result.unresolved.find((item) => item.provider === 'api.partner-xyz.com');
     assert.ok(unresolved);
     assert.match(unresolved.reason, /No provider mapping or contract source is known/);
-    assert.match(unresolved.reason, /\.driftlockrc\.json/);
+    assert.match(unresolved.reason, /\.iniforerc\.json/);
     assert.equal(result.selected.some((candidate) => candidate.provider === 'api.partner-xyz.com'), false);
   } finally {
     await rm(dir, { recursive: true, force: true });

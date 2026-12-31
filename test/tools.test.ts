@@ -77,7 +77,7 @@ test('policy: confinement, denied dirs, write allowlist, symlink escape', async 
   assert.equal(escape.ok, false);
   assert.equal(escape.error?.code, 'policy');
 
-  const driftWrite = await rt.execute({ name: 'apply_patch', input: { path: '.driftlock/x.txt', oldString: 'a', newString: 'b' } });
+  const driftWrite = await rt.execute({ name: 'apply_patch', input: { path: '.inifore/x.txt', oldString: 'a', newString: 'b' } });
   assert.equal(driftWrite.ok, false);
   assert.equal(driftWrite.error?.code, 'policy');
 
@@ -259,7 +259,7 @@ async function setupScenario() {
   const newSpec = readFileSync(join(specs, 'new.json'), 'utf8');
   sh('git', ['init'], repo);
   sh('git', ['add', '.'], repo);
-  sh('git', ['-c', 'user.email=demo@driftlock.local', '-c', 'user.name=DriftLock Demo', 'commit', '-m', 'init'], repo);
+  sh('git', ['-c', 'user.email=demo@inifore.local', '-c', 'user.name=DriftLock Demo', 'commit', '-m', 'init'], repo);
   writeText(join(tmp, 'spec.json'), oldSpec);
   const port = 10000 + Math.floor(Math.random() * 20000);
   writeText(join(tmp, 'serve.mjs'), "import { createServer } from 'node:http';\nimport { readFileSync } from 'node:fs';\nconst server = createServer((_, res) => { res.setHeader('content-type','application/json'); res.end(readFileSync(process.argv[2])); }); server.listen(" + port + ",'127.0.0.1'); process.on('SIGTERM', ()=>server.close(()=>process.exit(0)));\n");
@@ -267,16 +267,16 @@ async function setupScenario() {
   const close = () => { try { server.kill('SIGTERM'); } catch {} };
   try {
     await new Promise((r) => setTimeout(r, 300));
-    const driftlockDir = join(repo, '.driftlock');
-    mkdirSync(driftlockDir, { recursive: true });
+    const iniforeDir = join(repo, '.inifore');
+    mkdirSync(iniforeDir, { recursive: true });
     const watch = 'http://127.0.0.1:' + port + '/spec.json';
-    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--update'], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--update'], root);
     writeText(join(tmp, 'spec.json'), newSpec);
-    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--out', driftlockDir], { cwd: root, encoding: 'utf8' });
+    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, '--watch=' + watch, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--out', iniforeDir], { cwd: root, encoding: 'utf8' });
     const base = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
-    return { tmp, repo, driftlockDir, base, server, watch, close };
+    return { tmp, repo, iniforeDir, base, server, watch, close };
   } catch (err) {
     close();
     throw err;
@@ -296,7 +296,7 @@ test('fixRun via tools: structured executor reaches proven (proof engine decides
   const ctx = await setupScenario();
   try {
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: null,
       toolStep: scriptedStep([
         [{ name: 'search_repo', input: { query: 'amountPaid' } }],
@@ -318,7 +318,7 @@ test('fixRun via tools: structured executor reaches proven (proof engine decides
     assert.equal(result.code, 0, JSON.stringify(result.report));
     assert.equal(result.report?.proven, true);
     assert.ok(result.runId);
-    const events = readFileSync(join(ctx.repo, '.driftlock', 'runs', result.runId as string, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const events = readFileSync(join(ctx.repo, '.inifore', 'runs', result.runId as string, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(events.some((e: { type: string }) => e.type === 'tool.completed'));
     assert.ok(events.some((e: { type: string }) => e.type === 'run.completed'));
   } finally {
@@ -330,7 +330,7 @@ test('fixRun via tools: wrong structured patch is blocked by proof, never proven
   const ctx = await setupScenario();
   try {
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, '--watch=' + ctx.watch, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: null,
       toolStep: scriptedStep([
         [{ name: 'apply_patch', input: { path: 'src/invoice.mjs', oldString: 'return `$${(amountPaid / 100).toFixed(2)}`;', newString: 'return `$${(Number(amountPaid) / 100).toFixed(2)}`;' } }],

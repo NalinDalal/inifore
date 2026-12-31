@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { createBackendHandler } from '../src/backend/api.ts';
 import { loadConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import type { Database } from '../src/backend/db.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 import { createApiKey, revokeApiKey } from '../src/backend/ai/credentials.ts';
 import { createSession, SESSION_COOKIE } from '../src/backend/auth.ts';
 import { encryptSecret, hashToken } from '../src/backend/crypto.ts';
@@ -12,19 +13,19 @@ const CLIENT_SECRET = 'oauth-client-secret-value';
 const SERVER_SECRET = 'hardening-server-secret';
 
 async function start(extraEnv: Record<string, string | undefined> = {}) {
-  const db = openDatabase(':memory:');
+  const db = await openTestDatabase();
   const now = new Date().toISOString();
-  db.prepare('INSERT INTO users (id, login, oauth_token, created_at) VALUES (?, ?, ?, ?)').run('u1', 'u1', encryptSecret(SERVER_SECRET, 'ghu_secretvalue123'), now);
-  db.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('u2', 'u2', now);
-  db.prepare(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
-    VALUES ('r1', 'u1', 'local', 'o', 'r', 'o/r', '/tmp/ws-secret-path', 'main', 1, ?)`).run(now);
-  const readKey = createApiKey(db, { userId: 'u1', name: 'reader', scopes: ['read'] }).rawKey;
-  const writeKey = createApiKey(db, { userId: 'u1', name: 'writer', scopes: ['write'] }).rawKey;
-  const revoked = createApiKey(db, { userId: 'u1', name: 'dead', scopes: ['write'] });
-  revokeApiKey(db, 'u1', revoked.id);
-  const session = createSession(db, 'u1');
-  const expired = createSession(db, 'u1');
-  db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), expired.session.id);
+  await db.run('INSERT INTO users (id, login, oauth_token, created_at) VALUES ($1, $2, $3, $4)', ['u1', 'u1', encryptSecret(SERVER_SECRET, 'ghu_secretvalue123'), now]);
+  await db.run('INSERT INTO users (id, login, created_at) VALUES ($1, $2, $3)', ['u2', 'u2', now]);
+  await db.run(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
+    VALUES ('r1', 'u1', 'local', 'o', 'r', 'o/r', '/tmp/ws-secret-path', 'main', TRUE, $1)`, [now]);
+  const readKey = (await createApiKey(db, { userId: 'u1', name: 'reader', scopes: ['read'] })).rawKey;
+  const writeKey = (await createApiKey(db, { userId: 'u1', name: 'writer', scopes: ['write'] })).rawKey;
+  const revoked = await createApiKey(db, { userId: 'u1', name: 'dead', scopes: ['write'] });
+  await revokeApiKey(db, 'u1', revoked.id);
+  const session = await createSession(db, 'u1');
+  const expired = await createSession(db, 'u1');
+  await db.run('UPDATE sessions SET expires_at = $1 WHERE id = $2', [new Date(Date.now() - 1000).toISOString(), expired.session.id]);
 
   const config = loadConfig({
     DRIFTLOCK_SECRET: SERVER_SECRET,
@@ -53,7 +54,7 @@ async function start(extraEnv: Record<string, string | undefined> = {}) {
     expiredCookie: `${SESSION_COOKIE}=${expired.token}`,
     async stop() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      db.close();
+      await db.close();
     },
   };
 }
@@ -183,10 +184,10 @@ test('settings: repository settings are sanitized and per-account agent override
   const h = await start({ INIFORE_ALLOW_LOCAL_AUTH: '1' });
   try {
     const now = new Date().toISOString();
-    h.db.prepare(`UPDATE repos SET test_cmd = ?, agent_cmd = ?, agent_provider = ?, agent_model = ?, agent_timeout_ms = ?, max_rounds = ?, provider_override = ? WHERE id = 'r1'`)
-      .run('npm test', 'opencode run --secret-token', 'openai', 'gpt-test', 90000, 2, 'https://example.com/spec.json');
-    h.db.prepare('INSERT INTO repo_kv (repo_id, key, value, updated_at) VALUES (?, ?, ?, ?)')
-      .run('r1', 'agent_api_key', encryptSecret(SERVER_SECRET, 'sk-secret-key-value'), now);
+    await h.db.run(`UPDATE repos SET test_cmd = $1, agent_cmd = $2, agent_provider = $3, agent_model = $4, agent_timeout_ms = $5, max_rounds = $6, provider_override = $7 WHERE id = 'r1'`,
+      ['npm test', 'opencode run --secret-token', 'openai', 'gpt-test', 90000, 2, 'https://example.com/spec.json']);
+    await h.db.run('INSERT INTO repo_kv (repo_id, key, value, updated_at) VALUES ($1, $2, $3, $4)',
+      ['r1', 'agent_api_key', encryptSecret(SERVER_SECRET, 'sk-secret-key-value'), now]);
     const auth = { authorization: `Bearer ${h.writeKey}` };
 
     const detailText = await (await fetch(`${h.base}/api/v1/repos/r1`, { headers: auth })).text();
@@ -207,7 +208,7 @@ test('settings: repository settings are sanitized and per-account agent override
       method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agentCmd: 'local-agent --ok' }),
     });
     assert.equal(save.status, 200);
-    assert.equal(h.db.prepare('SELECT agent_cmd FROM user_settings WHERE user_id = ?').get('u1') && (h.db.prepare('SELECT agent_cmd FROM user_settings WHERE user_id = ?').get('u1') as { agent_cmd: string }).agent_cmd, 'local-agent --ok');
+    assert.equal((await h.db.get('SELECT agent_cmd FROM user_settings WHERE user_id = $1', ['u1']) as { agent_cmd: string } | undefined)?.agent_cmd, 'local-agent --ok');
     const settings = await (await fetch(`${h.base}/api/v1/settings`, { headers: auth })).json();
     assert.equal(settings.agent.canEdit, true);
     assert.equal(settings.agent.hasOverride, true);
@@ -257,7 +258,7 @@ test('repos: connect uses an explicit branch override and otherwise the GitHub d
       body: JSON.stringify({ owner: 'o', name: 'rnew', defaultBranch: 'proof-branch' }),
     });
     assert.equal(override.status, 201);
-    const row = h.db.prepare("SELECT default_branch, source FROM repos WHERE full_name = 'o/rnew'").get() as { default_branch: string; source: string };
+    const row = await h.db.get("SELECT default_branch, source FROM repos WHERE full_name = $1", ['o/rnew']) as { default_branch: string; source: string };
     assert.equal(row.source, 'github');
     assert.equal(row.default_branch, 'proof-branch');
 
@@ -267,7 +268,7 @@ test('repos: connect uses an explicit branch override and otherwise the GitHub d
       body: JSON.stringify({ owner: 'o', name: 'rnew2' }),
     });
     assert.equal(fallback.status, 201);
-    const row2 = h.db.prepare("SELECT default_branch FROM repos WHERE full_name = 'o/rnew2'").get() as { default_branch: string };
+    const row2 = await h.db.get("SELECT default_branch FROM repos WHERE full_name = $1", ['o/rnew2']) as { default_branch: string };
     assert.equal(row2.default_branch, 'develop');
   } finally {
     globalThis.fetch = realFetch;

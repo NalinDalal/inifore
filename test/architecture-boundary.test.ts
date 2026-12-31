@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { ensureFrontendBuild, frontendSource, frontendSourceFiles } from './helpers/frontend-source.ts';
+import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 
@@ -36,21 +38,20 @@ function kill(child: ChildProcess): void {
 }
 
 test('architecture boundary: frontend contains no backend imports or server secrets', async () => {
-  const frontendFiles = ['frontend/index.html', 'src/frontend/main.ts'];
   const banned = [
     'src/backend/', '../web/', 'node:sqlite', 'INIFORE_SECRET', 'DRIFTLOCK_SECRET',
     'GITHUB_APP_', 'GITHUB_CLIENT_SECRET', 'GITHUB_WEBHOOK_SECRET', 'INIFORE_MANAGED_AI_API_KEY',
   ];
-  for (const file of frontendFiles) {
-    const text = await readFile(join(ROOT, file), 'utf8');
+  for (const file of await frontendSourceFiles()) {
+    const text = await readFile(file, 'utf8');
     for (const marker of banned) {
       assert.equal(text.includes(marker), false, `${file} must not reference ${marker}`);
     }
   }
-  const main = await readFile(join(ROOT, 'src/frontend/main.ts'), 'utf8');
-  assert.match(main, /INIFORE_FRONTEND_PORT/);
-  const index = await readFile(join(ROOT, 'frontend/index.html'), 'utf8');
-  assert.match(index, /\/api\/v1\//);
+  const server = await readFile(join(ROOT, 'frontend', 'server.ts'), 'utf8');
+  assert.match(server, /INIFORE_FRONTEND_PORT/);
+  const source = await frontendSource();
+  assert.match(source, /\/api\/v1\//);
 });
 
 test('architecture boundary: legacy SSR application is removed', async () => {
@@ -62,11 +63,11 @@ test('architecture boundary: legacy SSR application is removed', async () => {
   assert.ok(pkg.scripts['backend'], 'backend script exists');
   assert.ok(pkg.scripts['frontend'], 'frontend script exists');
   assert.ok(pkg.scripts['cli'], 'cli script exists');
-  const index = await readFile(join(ROOT, 'frontend/index.html'), 'utf8');
+  const source = await frontendSource();
   for (const legacy of ['application/x-www-form-urlencoded', 'name="csrf-token"']) {
-    assert.equal(index.includes(legacy), false, `frontend must not use legacy SSR form contract ${legacy}`);
+    assert.equal(source.includes(legacy), false, `frontend must not use legacy SSR form contract ${legacy}`);
   }
-  assert.doesNotMatch(index, /(^|[^0-9])\/auth\/(bootstrap|local)/, 'frontend may only call versioned /api/v1/auth/* endpoints');
+  assert.doesNotMatch(source, /(^|[^0-9])\/auth\/(bootstrap|local)/m, 'frontend may only call versioned /api/v1/auth/* endpoints');
 });
 
 test('architecture boundary: backend entrypoints do not import SSR view renderers', async () => {
@@ -83,23 +84,65 @@ test('architecture boundary: backend entrypoints do not import SSR view renderer
   assert.match(cli, /fetch\(/);
 });
 
+async function listFilesRecursive(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await listFilesRecursive(full)));
+    } else if (entry.isFile()) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+test('architecture boundary: SQLite access is isolated to explicit migration tooling', async () => {
+  const runtimeFiles = [
+    ...(await listFilesRecursive(join(ROOT, 'src'))),
+    ...(await listFilesRecursive(join(ROOT, 'scripts'))),
+  ];
+  const allowedSqliteFiles = new Set([
+    join(ROOT, 'scripts', 'migration', 'sqliteToPostgres.ts'),
+    join(ROOT, 'scripts', 'migrate-sqlite-to-postgres.ts'),
+  ]);
+  for (const file of runtimeFiles) {
+    if (allowedSqliteFiles.has(file)) continue;
+    const text = await readFile(file, 'utf8');
+    for (const marker of ['node:sqlite', 'migration/sqliteToPostgres', 'migrateSqliteToPostgres']) {
+      assert.equal(text.includes(marker), false, `${file} must not reference ${marker}`);
+    }
+  }
+  const importer = await readFile(join(ROOT, 'scripts', 'migration', 'sqliteToPostgres.ts'), 'utf8');
+  assert.match(importer, /from 'node:sqlite'/);
+  const backendMain = await readFile(join(ROOT, 'src', 'backend', 'main.ts'), 'utf8');
+  assert.doesNotMatch(
+    backendMain,
+    /migrate-sqlite|migration\/sqliteToPostgres|sqlite/i,
+    'backend startup must not invoke migration tooling',
+  );
+});
+
 test('architecture boundary: zero runtime dependencies and no obsolete SSR deps', async () => {
   const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')) as {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
   };
-  assert.equal(Object.keys(pkg.dependencies ?? {}).length, 0, 'no runtime dependencies allowed');
-  assert.equal(Object.keys(pkg.devDependencies ?? {}).length, 0, 'no build/dev dependencies allowed');
+  assert.deepEqual(Object.keys(pkg.dependencies ?? {}).sort(), ['drizzle-orm', 'pg']);
+  assert.equal(Object.keys(pkg.devDependencies ?? {}).includes('drizzle-kit'), true, 'drizzle-kit required for migrations');
   const tree = await readFile(join(ROOT, 'docs/architecture.md'), 'utf8');
   assert.match(tree, /no legacy SSR application/i);
   assert.doesNotMatch(await readFile(join(ROOT, 'README.md'), 'utf8'), /npm run web\b/);
   assert.doesNotMatch(await readFile(join(ROOT, '.env.example'), 'utf8'), /(^|[^0-9])\/auth\/(bootstrap|local)|\$\{INIFORE_PUBLIC_URL\}\/auth\//);
 });
 
-test('process independence: backend runs without frontend, frontend shutdown does not stop backend', { timeout: 90_000 }, async () => {
+test('process independence: backend runs without frontend, frontend shutdown does not stop backend', { timeout: 180_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'inifore-arch-'));
+  const databaseUrl = await createTestDatabaseUrl();
   const backendPort = await freePort();
   const frontendPort = await freePort();
+  await ensureFrontendBuild();
   const env = {
     ...process.env,
     PORT: String(backendPort),
@@ -108,6 +151,7 @@ test('process independence: backend runs without frontend, frontend shutdown doe
     INIFORE_PUBLIC_URL: `http://127.0.0.1:${backendPort}`,
     INIFORE_DATA_DIR: dir,
     DRIFTLOCK_DATA_DIR: dir,
+    DATABASE_URL: databaseUrl,
     INIFORE_AGENT_CMD: '',
     DRIFTLOCK_AGENT_CMD: '',
   };
@@ -119,7 +163,7 @@ test('process independence: backend runs without frontend, frontend shutdown doe
     assert.equal(health.service, 'inifore-backend');
 
     // Test B (partial): frontend starts separately and serves its client page.
-    const frontend = spawn(process.execPath, ['src/frontend/main.ts'], {
+    const frontend = spawn(process.execPath, ['frontend/server.ts'], {
       cwd: ROOT,
       env: { ...env, INIFORE_FRONTEND_PORT: String(frontendPort) },
       stdio: 'ignore',
@@ -128,7 +172,11 @@ test('process independence: backend runs without frontend, frontend shutdown doe
       assert.equal(await waitFor(`http://127.0.0.1:${frontendPort}/`), true, 'frontend should serve independently');
       const page = await (await fetch(`http://127.0.0.1:${frontendPort}/`)).text();
       assert.match(page, /<title>Inifore<\/title>/);
-      assert.match(page, /\/api\/v1\/dashboard/);
+      // The page is a shell; the API paths live in the built JS bundle it loads.
+      const bundlePath = /src="([^"]+\.js)"/.exec(page)?.[1];
+      assert.ok(bundlePath, 'served page must reference its JS bundle');
+      const bundle = await (await fetch(`http://127.0.0.1:${frontendPort}${bundlePath}`)).text();
+      assert.match(bundle, /\/api\/v1\/dashboard/);
       // The frontend dev server proxies /api to the independent backend.
       const proxied = await fetch(`http://127.0.0.1:${frontendPort}/api/v1/healthz`);
       assert.equal(proxied.status, 200);
@@ -146,6 +194,7 @@ test('process independence: backend runs without frontend, frontend shutdown doe
     assert.equal(body.ok, true);
   } finally {
     kill(backend);
+    await dropTestDatabase(databaseUrl).catch(() => undefined);
     await rm(dir, { recursive: true, force: true });
   }
 });

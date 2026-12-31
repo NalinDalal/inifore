@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { remediateDrift } from '../src/backend/pipeline/remediate.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => Promise<void>): Promise<void> {
   const prev: Record<string, string | undefined> = {};
@@ -17,7 +17,7 @@ function withEnv(vars: Record<string, string | undefined>, fn: () => Promise<voi
 test('web remediation selects real model path when OPENAI env configured (no silent fake fallback)', async () => {
   await withEnv({ OPENAI_API_KEY: 'test-key', OPENAI_MODEL: 'test-model', OPENAI_BASE_URL: 'http://127.0.0.1:9/v1', DRIFTLOCK_MODEL: undefined, DRIFTLOCK_AGENT_CMD: undefined }, async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dl-rem-'));
-    const db = openDatabase(join(dir, 'test.db'));
+    const db = await openTestDatabase();
     try {
       const drift = { id: 'dr1', repo_id: 'r1', user_id: 'u1', provider: 'Stripe', event_key: 'k', source_id: 's', kind: 'breaking', category: 'schema', title: 't', summary: 's', endpoint: null, diff_json: '[]', impacts_json: '[]', payload: '{}', status: 'open', created_at: '', updated_at: '' } as any;
       const repo = { id: 'r1', user_id: 'u1', full_name: 'o/r', owner: 'o', name: 'r', source: 'local', local_path: dir, default_branch: 'main', agent_cmd: null, test_cmd: 'npm test', agent_timeout_ms: null, max_rounds: null } as any;
@@ -33,7 +33,7 @@ test('web remediation selects real model path when OPENAI env configured (no sil
         },
       );
     } finally {
-      db.close();
+      await db.close();
       await rm(dir, { recursive: true, force: true });
     }
   });
@@ -42,7 +42,7 @@ test('web remediation selects real model path when OPENAI env configured (no sil
 test('web remediation fails clearly when neither agent nor model env is configured', async () => {
   await withEnv({ OPENAI_API_KEY: undefined, OPENAI_MODEL: undefined, DRIFTLOCK_MODEL: undefined, DRIFTLOCK_AGENT_CMD: undefined }, async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dl-rem-'));
-    const db = openDatabase(join(dir, 'test.db'));
+    const db = await openTestDatabase();
     try {
       const drift = { id: 'dr1', repo_id: 'r1', user_id: 'u1', provider: 'Stripe', event_key: 'k', source_id: 's', kind: 'breaking', category: 'schema', title: 't', summary: 's', endpoint: null, diff_json: '[]', impacts_json: '[]', payload: JSON.stringify({ sourceId:'s', sourceKind:'spec', provider:'Stripe', summary:'x', before:{hash:'a'}, after:{url:'u',hash:'b',kind:'spec',fetchedAt:''}, drift:[], citations:[] }), status: 'open', created_at: '', updated_at: '' } as any;
       // need an investigation row for this test to reach config check? actually config check happens after investigation check in code
@@ -52,7 +52,7 @@ test('web remediation fails clearly when neither agent nor model env is configur
         /no remediation agent configured \(set INIFORE_AGENT_CMD, or OPENAI_API_KEY \+ OPENAI_MODEL/,
       );
     } finally {
-      db.close();
+      await db.close();
       await rm(dir, { recursive: true, force: true });
     }
   });

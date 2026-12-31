@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 import { openDatabase } from '../src/backend/db.ts';
 import { createApiKey } from '../src/backend/ai/credentials.ts';
+import { createTestDatabaseUrl, dropTestDatabase } from './helpers/postgres.ts';
 
 const exec = promisify(execFile);
 const ROOT = join(import.meta.dirname, '..');
@@ -75,29 +76,35 @@ test('backend crash recovery: interrupted sync job is reconciled and completes e
   if (!specAddr || typeof specAddr === 'string') throw new Error('no spec port');
   const specUrl = `http://127.0.0.1:${specAddr.port}/spec.json`;
 
+  const databaseUrl = await createTestDatabaseUrl();
+  let rawKey = '';
   let backend: ChildProcess | null = null;
   try {
     await mkdir(join(workspace, 'src'), { recursive: true });
     await writeFile(join(workspace, 'src', 'users.mjs'), "export async function f(){ const r = await fetch('https://api.stripe.com/v1/customers/1'); const b = await r.json(); return b.username; }\n");
-    await writeFile(join(workspace, '.driftlockrc.json'), JSON.stringify({ sources: [{ provider: 'Stripe', kind: 'spec', label: 'local', url: specUrl }] }));
+    await writeFile(join(workspace, '.iniforerc.json'), JSON.stringify({ sources: [{ provider: 'Stripe', kind: 'spec', label: 'local', url: specUrl }] }));
     await exec('git', ['init', '-q'], { cwd: workspace });
     await exec('git', ['config', 'user.email', 'test@example.com'], { cwd: workspace });
     await exec('git', ['config', 'user.name', 'Test'], { cwd: workspace });
     await exec('git', ['add', '-A'], { cwd: workspace });
     await exec('git', ['commit', '-qm', 'initial'], { cwd: workspace });
 
-    // Seed the exact DB file the backend will open.
-    const seedDb = openDatabase(join(dataDir, 'driftlock.db'));
-    const now = new Date().toISOString();
-    seedDb.prepare('INSERT INTO users (id, login, created_at) VALUES (?, ?, ?)').run('u1', 'u1', now);
-    seedDb.prepare(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
-      VALUES ('r1', 'u1', 'local', 'o', 'r', 'o/r', ?, 'main', 1, ?)`).run(workspace, now);
-    const { rawKey } = createApiKey(seedDb, { userId: 'u1', name: 'writer', scopes: ['write'] });
-    // A stale one-shot investigate job from a previous life: must be reconciled to failed, never retried to success.
-    seedDb.prepare(`INSERT INTO jobs (id, user_id, type, status, progress, message, payload, attempt, max_attempts, dedupe_key, created_at, updated_at, started_at, heartbeat_at)
-      VALUES ('job-stale-inv', 'u1', 'investigate', 'running', 40, 'agent is reading', '{"driftId":"missing"}', 1, 1, 'investigate:missing', ?, ?, ?, ?)`)
-      .run(now, now, now, now);
-    seedDb.close();
+    // Seed the database the backend will open.
+    const seedDb = await openDatabase(databaseUrl);
+    try {
+      const now = new Date().toISOString();
+      await seedDb.run('INSERT INTO users (id, login, created_at) VALUES ($1, $2, $3)', ['u1', 'u1', now]);
+      await seedDb.run(`INSERT INTO repos (id, user_id, source, owner, name, full_name, workspace, default_branch, monitoring, created_at)
+        VALUES ('r1', 'u1', 'local', 'o', 'r', 'o/r', $1, 'main', TRUE, $2)`, [workspace, now]);
+      const createdKey = await createApiKey(seedDb, { userId: 'u1', name: 'writer', scopes: ['write'] });
+      // A stale one-shot investigate job from a previous life: must be reconciled to failed, never retried to success.
+      await seedDb.run(`INSERT INTO jobs (id, user_id, type, status, progress, message, payload, attempt, max_attempts, dedupe_key, created_at, updated_at, started_at, heartbeat_at)
+        VALUES ('job-stale-inv', 'u1', 'investigate', 'running', 40, 'agent is reading', '{"driftId":"missing"}', 1, 1, 'investigate:missing', $1, $2, $3, $4)`,
+        [now, now, now, now]);
+      rawKey = createdKey.rawKey;
+    } finally {
+      await seedDb.close();
+    }
 
     const env = {
       ...process.env,
@@ -107,6 +114,7 @@ test('backend crash recovery: interrupted sync job is reconciled and completes e
       INIFORE_PUBLIC_URL: `http://127.0.0.1:${backendPort}`,
       INIFORE_DATA_DIR: dataDir,
       DRIFTLOCK_DATA_DIR: dataDir,
+      DATABASE_URL: databaseUrl,
       INIFORE_AGENT_CMD: '',
       DRIFTLOCK_AGENT_CMD: '',
       INIFORE_MANAGED_AI_API_KEY: '',
@@ -156,6 +164,7 @@ test('backend crash recovery: interrupted sync job is reconciled and completes e
   } finally {
     if (backend) kill(backend);
     await new Promise<void>((resolve) => specServer.close(() => resolve()));
+    await dropTestDatabase(databaseUrl).catch(() => undefined);
     await rm(root, { recursive: true, force: true });
   }
 });

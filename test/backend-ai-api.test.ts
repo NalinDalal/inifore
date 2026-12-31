@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { frontendSource } from './helpers/frontend-source.ts';
 import { createBackendHandler } from '../src/backend/api.ts';
 import { loadConfig, type WebConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import type { Database } from '../src/backend/db.ts';
 import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE } from '../src/backend/auth.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 
 interface Harness {
   base: string;
-  db: ReturnType<typeof openDatabase>;
+  db: Database;
   config: WebConfig;
   stop: () => Promise<void>;
 }
@@ -30,7 +32,7 @@ async function startHarness(extraEnv: Record<string, string> = {}): Promise<Harn
     OPENAI_API_KEY: undefined,
     ...extraEnv,
   });
-  const db = openDatabase(':memory:');
+  const db = await openTestDatabase();
   const server = createServer(createBackendHandler({ db, config }));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -44,15 +46,15 @@ async function startHarness(extraEnv: Record<string, string> = {}): Promise<Harn
     config,
     async stop() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      db.close();
+      await db.close();
       await rm(root, { recursive: true, force: true });
     },
   };
 }
 
 async function signIn(h: Harness): Promise<{ cookie: string; csrf: string }> {
-  const user = ensureLocalUser(h.db);
-  const session = createSession(h.db, user.id);
+  const user = await ensureLocalUser(h.db);
+  const session = await createSession(h.db, user.id);
   return {
     cookie: `${SESSION_COOKIE}=${session.token}`,
     csrf: csrfFor(h.config.secret, session.session.id),
@@ -111,7 +113,7 @@ test('BYOK credential save, test, mode, usage and delete over HTTP never reveal 
     const v1Settings = await (await fetch(`${h.base}/api/v1/settings`, { headers: { cookie: auth.cookie } })).text();
     assert.match(v1Settings, /"mode": "byok"/);
     assert.doesNotMatch(v1Settings, /never-echo-this-key/);
-    const frontendHtml = await readFile(join(import.meta.dirname, '..', 'frontend', 'index.html'), 'utf8');
+    const frontendHtml = await frontendSource();
     assert.match(frontendHtml, /type="password"/);
     assert.doesNotMatch(frontendHtml, /never-echo-this-key/);
 
@@ -152,7 +154,7 @@ test('managed AI deployment settings are reported honestly to the dashboard', as
     assert.equal(settings['managedReady'], true);
     assert.equal(settings['mode'], 'managed');
     assert.doesNotMatch(JSON.stringify(settings), /sk-managed-private-server-key/);
-    const frontendHtml = await readFile(join(import.meta.dirname, '..', 'frontend', 'index.html'), 'utf8');
+    const frontendHtml = await frontendSource();
     assert.doesNotMatch(frontendHtml, /sk-managed-private-server-key/);
     assert.match(frontendHtml, /DriftLock-managed AI|Inifore-managed AI/);
   } finally { await h.stop(); }

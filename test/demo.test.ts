@@ -72,14 +72,14 @@ test('no affected integration: drift with no matching contract/impact yields 0 i
   const tmp = mkdtempSync(join(tmpdir(), 'inifore-noimpact-'));
   const repo = join(tmp, 'repo');
   mkdirSync(join(repo, 'src'), { recursive: true });
-  mkdirSync(join(repo, '.driftlock'), { recursive: true });
+  mkdirSync(join(repo, '.inifore'), { recursive: true });
   writeFileSync(join(repo, 'package.json'), JSON.stringify({name:'x',type:'module',dependencies:{'@slack/web-api':'7.0.0'}}));
   writeFileSync(join(repo, 'src', 'app.mjs'), "export const x = 1;\n");
   // no contracts captured
-  const driftlock = join(repo, '.driftlock');
-  writeFileSync(join(driftlock, 'contracts.json'), JSON.stringify({version:1, capturedAt:new Date().toISOString(), contracts:[]}));
-  writeFileSync(join(driftlock, 'baseline.json'), JSON.stringify({'http://127.0.0.1:9/spec.json': {body: JSON.stringify({openapi:'3.0.0',paths:{'/v1/charges':{get:{responses:{'200':{content:{'application/json':{schema:{type:'object',properties:{amount_paid:{type:'integer'}}}}}}}}}}})}}));
-  const res = await gatherDrift(parseObserveArgs([repo, '--watch=http://127.0.0.1:9/spec.json', '--baseline', join(repo, '.driftlock', 'baseline.json')]), async () => ({ body: JSON.stringify({openapi:'3.0.0',paths:{'/v1/charges':{get:{responses:{'200':{content:{'application/json':{schema:{type:'object',properties:{amount_paid:{type:'object'}}}}}}}}}}}), status:200, headers:{}, url:'http://127.0.0.1:9/spec.json', contentType:'application/json' }) as any);
+  const inifore = join(repo, '.inifore');
+  writeFileSync(join(inifore, 'contracts.json'), JSON.stringify({version:1, capturedAt:new Date().toISOString(), contracts:[]}));
+  writeFileSync(join(inifore, 'baseline.json'), JSON.stringify({'http://127.0.0.1:9/spec.json': {body: JSON.stringify({openapi:'3.0.0',paths:{'/v1/charges':{get:{responses:{'200':{content:{'application/json':{schema:{type:'object',properties:{amount_paid:{type:'integer'}}}}}}}}}}})}}));
+  const res = await gatherDrift(parseObserveArgs([repo, '--watch=http://127.0.0.1:9/spec.json', '--baseline', join(repo, '.inifore', 'baseline.json')]), async () => ({ body: JSON.stringify({openapi:'3.0.0',paths:{'/v1/charges':{get:{responses:{'200':{content:{'application/json':{schema:{type:'object',properties:{amount_paid:{type:'object'}}}}}}}}}}}), status:200, headers:{}, url:'http://127.0.0.1:9/spec.json', contentType:'application/json' }) as any);
   assert.equal(res.ok, true);
   if (res.ok) {
     assert.equal(res.context.impacts.length, 0);
@@ -105,12 +105,12 @@ test('malformed provider-change fixture errors clearly', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'inifore-malformed-'));
   const repo = join(tmp, 'repo');
   mkdirSync(join(repo, 'src'), { recursive: true });
-  mkdirSync(join(repo, '.driftlock'), { recursive: true });
+  mkdirSync(join(repo, '.inifore'), { recursive: true });
   writeFileSync(join(repo, 'src', 'app.mjs'), 'export const x = 1;\n');
-  writeFileSync(join(repo, '.driftlock', 'contracts.json'), JSON.stringify({version:1,capturedAt:'x',contracts:[]}));
+  writeFileSync(join(repo, '.inifore', 'contracts.json'), JSON.stringify({version:1,capturedAt:'x',contracts:[]}));
   // malformed baseline JSON should be treated as error/no-baseline (no crash)
-  writeFileSync(join(repo, '.driftlock', 'baseline.json'), '{not json');
-  const res = await gatherDrift(parseObserveArgs([repo, '--watch=http://127.0.0.1:9/spec.json', '--baseline', join(repo, '.driftlock', 'baseline.json')]), async () => ({ body: 'not json', status:200, headers:{}, url:'http://127.0.0.1:9/spec.json', contentType:'application/json' }) as any);
+  writeFileSync(join(repo, '.inifore', 'baseline.json'), '{not json');
+  const res = await gatherDrift(parseObserveArgs([repo, '--watch=http://127.0.0.1:9/spec.json', '--baseline', join(repo, '.inifore', 'baseline.json')]), async () => ({ body: 'not json', status:200, headers:{}, url:'http://127.0.0.1:9/spec.json', contentType:'application/json' }) as any);
   // malformed input must not crash; result is structured (ok with no impacts/events or an explicit error)
   assert.equal(typeof res.ok, 'boolean');
   if (res.ok) {

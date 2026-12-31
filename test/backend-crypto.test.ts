@@ -81,7 +81,7 @@ test('workspaces: safeRepoPath refuses traversal, absolute paths and .git', () =
 });
 
 test('workspaces: safeRepoPath stays inside a real temporary root', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'driftlock-paths-'));
+  const root = await mkdtemp(join(tmpdir(), 'inifore-paths-'));
   try {
     await mkdir(join(root, 'src'));
     await writeFile(join(root, 'src', 'a.ts'), 'export const a = 1;\n', 'utf8');

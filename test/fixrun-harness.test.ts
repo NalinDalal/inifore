@@ -27,7 +27,7 @@ async function setupScenario() {
   const newSpec = readFileSync(join(specs, 'new.json'), 'utf8');
   sh('git', ['init'], repo);
   sh('git', ['add', '.'], repo);
-  sh('git', ['-c', 'user.email=demo@driftlock.local', '-c', 'user.name=DriftLock Demo', 'commit', '-m', 'init'], repo);
+  sh('git', ['-c', 'user.email=demo@inifore.local', '-c', 'user.name=DriftLock Demo', 'commit', '-m', 'init'], repo);
   writeText(join(tmp, 'spec.json'), oldSpec);
   const port = 10000 + Math.floor(Math.random() * 20000);
   writeText(join(tmp, 'serve.mjs'), `import { createServer } from 'node:http';\nimport { readFileSync } from 'node:fs';\nconst server = createServer((_, res) => { res.setHeader('content-type','application/json'); res.end(readFileSync(process.argv[2])); }); server.listen(${port},'127.0.0.1'); process.on('SIGTERM', ()=>server.close(()=>process.exit(0)));\n`);
@@ -35,16 +35,16 @@ async function setupScenario() {
   const close = () => { try { server.kill('SIGTERM'); } catch {} };
   try {
     await new Promise((r) => setTimeout(r, 300));
-    const driftlockDir = join(repo, '.driftlock');
-    mkdirSync(driftlockDir, { recursive: true });
+    const iniforeDir = join(repo, '.inifore');
+    mkdirSync(iniforeDir, { recursive: true });
     const watch = `http://127.0.0.1:${port}/spec.json`;
-    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watch}`, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--update'], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watch}`, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--update'], root);
     writeText(join(tmp, 'spec.json'), newSpec);
-    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watch}`, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--out', driftlockDir], { cwd: root, encoding: 'utf8' });
+    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watch}`, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--out', iniforeDir], { cwd: root, encoding: 'utf8' });
     const base = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
-    return { tmp, repo, driftlockDir, base, server, watch, close };
+    return { tmp, repo, iniforeDir, base, server, watch, close };
   } catch (err) {
     close();
     throw err;
@@ -89,7 +89,7 @@ test('runFix integration: successful remediation reaches proven and persists run
     ].join('\n'));
     sh('chmod', ['+x', agent], ctx.tmp);
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: `bash ${agent}`,
       base: ctx.base,
       test: 'node --test test/invoice.test.mjs',
@@ -102,8 +102,8 @@ test('runFix integration: successful remediation reaches proven and persists run
     assert.equal(result.code, 0);
     assert.equal(result.report?.proven, true);
     assert.ok(result.runId);
-    const runJson = join(ctx.repo, '.driftlock', 'runs', result.runId!, 'run.json');
-    const events = join(ctx.repo, '.driftlock', 'runs', result.runId!, 'events.jsonl');
+    const runJson = join(ctx.repo, '.inifore', 'runs', result.runId!, 'run.json');
+    const events = join(ctx.repo, '.inifore', 'runs', result.runId!, 'events.jsonl');
     assert.ok(existsSync(runJson));
     assert.ok(existsSync(events));
     const record = readJson(runJson);
@@ -115,8 +115,8 @@ test('runFix integration: successful remediation reaches proven and persists run
     assert.ok(evs.some((e) => e.type === 'verification.completed'));
     assert.ok(evs.some((e) => e.type === 'run.completed'));
     // existing artifact compatibility
-    assert.ok(existsSync(join(ctx.driftlockDir, 'remediation.json')));
-    assert.ok(existsSync(join(ctx.driftlockDir, 'trace.json')));
+    assert.ok(existsSync(join(ctx.iniforeDir, 'remediation.json')));
+    assert.ok(existsSync(join(ctx.iniforeDir, 'trace.json')));
   } finally {
     ctx.close();
   }
@@ -130,7 +130,7 @@ test('runFix integration: wrong fix is blocked, never proven, and persists block
     writeText(agent, '#!/usr/bin/env bash\nset -euo pipefail\ncat >/dev/null\nexit 0\n');
     sh('chmod', ['+x', agent], ctx.tmp);
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: `bash ${agent}`,
       base: ctx.base,
       test: 'node --test test/invoice.test.mjs',
@@ -143,10 +143,10 @@ test('runFix integration: wrong fix is blocked, never proven, and persists block
     assert.equal(result.code, 1);
     assert.equal(result.report?.proven, false);
     assert.equal(result.report?.needsHumanReview, true);
-    const record = readJson(join(ctx.repo, '.driftlock', 'runs', result.runId!, 'run.json'));
+    const record = readJson(join(ctx.repo, '.inifore', 'runs', result.runId!, 'run.json'));
     assert.equal(record.status, 'blocked');
     assert.notEqual(record.status, 'proven');
-    const evs = readFileSync(join(ctx.repo, '.driftlock', 'runs', result.runId!, 'events.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    const evs = readFileSync(join(ctx.repo, '.inifore', 'runs', result.runId!, 'events.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
     assert.ok(evs.some((e: any) => e.type === 'run.blocked'));
     assert.ok(!evs.some((e: any) => e.type === 'run.completed' && e.status === 'proven'));
   } finally {
@@ -160,7 +160,7 @@ test('runFix integration: cancellation produces cancelled terminal state', async
     const ac = new AbortController();
     ac.abort(); // cancel before start
     const result = await runFix({
-      ...parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+      ...parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
       agent: `bash ${join(root, 'examples/stripe-demo/fix-agent.sh')}`,
       base: ctx.base,
       test: 'node --test test/invoice.test.mjs',
@@ -172,10 +172,10 @@ test('runFix integration: cancellation produces cancelled terminal state', async
       signal: ac.signal,
     }, httpFetcher);
     assert.notEqual(result.report?.proven, true);
-    const record = readJson(join(ctx.repo, '.driftlock', 'runs', result.runId!, 'run.json'));
+    const record = readJson(join(ctx.repo, '.inifore', 'runs', result.runId!, 'run.json'));
     assert.equal(record.status, 'cancelled');
     assert.ok(record.endedAt);
-    const evs = readFileSync(join(ctx.repo, '.driftlock', 'runs', result.runId!, 'events.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    const evs = readFileSync(join(ctx.repo, '.inifore', 'runs', result.runId!, 'events.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
     assert.ok(evs.some((e: any) => e.type === 'run.cancelled'));
   } finally {
     ctx.close();

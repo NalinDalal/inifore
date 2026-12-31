@@ -56,16 +56,16 @@ async function setup(kind: 'spec' | 'changelog') {
   const close = () => { try { server.kill('SIGTERM'); } catch {} };
   try {
     await new Promise((r) => setTimeout(r, 300));
-    const driftlockDir = join(repo, '.driftlock');
-    mkdirSync(driftlockDir, { recursive: true });
+    const iniforeDir = join(repo, '.inifore');
+    mkdirSync(iniforeDir, { recursive: true });
     const watch = `http://127.0.0.1:${port}/${kind === 'spec' ? 'spec.json' : 'changelog.md'}`;
-    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', driftlockDir], root);
-    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watch}`, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--update'], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/cli.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/contract.ts', repo, '--out', iniforeDir], root);
+    sh(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watch}`, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--update'], root);
     writeFileSync(join(tmp, 'source'), after, 'utf8');
-    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watch}`, '--watch-only', '--baseline', join(driftlockDir, 'baseline.json'), '--out', driftlockDir], { cwd: root, encoding: 'utf8' });
+    spawnSync(process.execPath, ['--experimental-strip-types', 'src/observe.ts', repo, `--watch=${watch}`, '--watch-only', '--baseline', join(iniforeDir, 'baseline.json'), '--out', iniforeDir], { cwd: root, encoding: 'utf8' });
     const base = sh('git', ['rev-parse', 'HEAD'], repo).trim();
-    return { tmp, repo, driftlockDir, base, watch, close };
+    return { tmp, repo, iniforeDir, base, watch, close };
   } catch (e) {
     close();
     throw e;
@@ -75,7 +75,7 @@ async function setup(kind: 'spec' | 'changelog') {
 test('real Stripe webhook change: detection binds to src/webhook.mjs:15 requirements.errors', async () => {
   const ctx = await setup('spec');
   try {
-    const drift = await gatherDrift(parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json')]), httpFetcher);
+    const drift = await gatherDrift(parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json')]), httpFetcher);
     assert.equal(drift.ok, true);
     if (!drift.ok) return;
     const breaking = drift.context.result.events.filter((e) => e.kind === 'breaking');
@@ -90,14 +90,14 @@ test('real Stripe webhook change: detection binds to src/webhook.mjs:15 requirem
     assert.equal(brief.tasks[0]?.line, 16);
     assert.match(brief.tasks[0]?.changes[0]?.after ?? '', /eventually_due/);
     // CLI drift.json artifact exists
-    assert.ok(existsSync(join(ctx.driftlockDir, 'drift.json')));
+    assert.ok(existsSync(join(ctx.iniforeDir, 'drift.json')));
   } finally { ctx.close(); }
 });
 
 test('prose changelog path: breaking events detected but impact remains unresolved (documented gap)', async () => {
   const ctx = await setup('changelog');
   try {
-    const drift = await gatherDrift(parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json')]), httpFetcher);
+    const drift = await gatherDrift(parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json')]), httpFetcher);
     assert.equal(drift.ok, true);
     if (!drift.ok) return;
     assert.ok(drift.context.result.events.some((e) => e.kind === 'breaking'));
@@ -171,7 +171,7 @@ async function runWorkflow(ctx: Awaited<ReturnType<typeof setup>>, mode: 'correc
   });
   const toolDefs = createToolRuntime({ repo: ctx.repo, testCommand: '' }).registry.list();
   return runFix({
-    ...parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.driftlockDir, 'baseline.json'), '--out', ctx.driftlockDir]),
+    ...parseObserveArgs([ctx.repo, `--watch=${ctx.watch}`, '--watch-only', '--baseline', join(ctx.iniforeDir, 'baseline.json'), '--out', ctx.iniforeDir]),
     agent: null,
     base: ctx.base,
     test: 'node --test test/webhook.test.mjs',
@@ -212,9 +212,9 @@ test('Scenario A: model-driven correct remediation modifies source, adds regress
     const oldBlocking = { data: { object: { id: 'b', requirements: { errors: [{ requirement: 'business_profile.name' }], currently_due: ['business_profile.name'], eventually_due: [] } } } };
     assert.equal(app.classifyAccount(oldBlocking).status, 'blocked');
     // PR delivery preview (no external writes)
-    const pr = sh(process.execPath, ['--experimental-strip-types', 'src/pr.ts', ctx.repo, '--base', ctx.base, '--out', join(ctx.driftlockDir, 'pr')], root);
+    const pr = sh(process.execPath, ['--experimental-strip-types', 'src/pr.ts', ctx.repo, '--base', ctx.base, '--out', join(ctx.iniforeDir, 'pr')], root);
     assert.match(pr, /PR not created/);
-    const prBody = readFileSync(join(ctx.driftlockDir, 'pr', 'pr.md'), 'utf8');
+    const prBody = readFileSync(join(ctx.iniforeDir, 'pr', 'pr.md'), 'utf8');
     assert.match(prBody, /Stripe changelog 2026-07-29/);
     assert.match(prBody, /src\/webhook\.mjs:\d+ reads \.requirements\.errors/);
     assert.match(prBody, /Redact|review the diff|Human review/i);
@@ -231,7 +231,7 @@ test('Scenario B: incomplete model patch is blocked by proof with actionable rea
     const gates = res.report?.proof?.gates ?? [];
     assert.equal(gates.find((g) => g.name === 'red')?.passed, false);
     assert.equal(gates.find((g) => g.name === 'green')?.passed, true);
-    const feedback = readFileSync(join(ctx.driftlockDir, 'feedback.txt'), 'utf8');
+    const feedback = readFileSync(join(ctx.iniforeDir, 'feedback.txt'), 'utf8');
     assert.match(feedback, /add a focused regression test/);
     const denied = spawnSync(process.execPath, ['--experimental-strip-types', 'src/pr.ts', ctx.repo, '--base', ctx.base], { cwd: root, encoding: 'utf8' });
     assert.notEqual(denied.status, 0);

@@ -1,0 +1,88 @@
+{
+  "surface": "public-landing-page",
+  "aesthetic": "Dark mode UI, engineered. Instrument console feel: dark surfaces, hairline structure, one bright accent doing the work, technical type doing the labelling.",
+  "references": [
+    "fe/src/index.css (incumbent product tokens and component language)",
+    "DESIGN.md (authenticated application design system, reference lock, role rules)",
+    "fe/src/App.tsx (landing page structure and content)"
+  ],
+  "reference-lock": {
+    "primary": "Existing Inifore product interface (dark instrument panel)",
+    "preserve": [
+      "midnight navy #081120 canvas",
+      "Primary Blue #285FE8 for interactive elements only",
+      "Secondary Cyan #2FB9D4 for telemetry / informational states only",
+      "drift teal #2ed3b7 for verified/succeeded states only",
+      "alert amber #f5a524 for real drift warnings only",
+      "ice cyan #8fd3ff for technical data only",
+      "Inter Variable for UI text, IBM Plex Mono for code",
+      "one obvious primary action per screen"
+    ],
+    "reject": [
+      "purple gradients, glowing borders, glassmorphism",
+      "every-section-is-a-card",
+      "generic dashboard templates",
+      "decorative animation",
+      "scattered icons",
+      "invented data"
+    ]
+  },
+  "type-scale": {
+    "sans": "Inter Variable, self-hosted through the frontend build",
+    "mono": "IBM Plex Mono, self-hosted through the frontend build",
+    "display": "clamp(2.4rem, 6vw, 4.6rem), font-bold, leading-1.02, tracking-tight",
+    "section": "clamp(2rem, 4vw, 3rem), font-bold, leading-1.05, tracking-tight",
+    "eyebrow": "0.75rem, font-mono, font-semibold, uppercase, tracking-0.35em",
+    "body": "1rem to 1.125rem, leading-1.55",
+    "code": "0.75rem, font-mono, leading-relaxed"
+  },
+  "theme-tokens": {
+    "location": "fe/src/index.css @theme block",
+    "dark": "canvas #081120, surface #0f172a, border #334155, text #F2F6FC, text-strong #F2F6FC, muted #94a3b8, accent #285FE8, accent-hover #3c6df0, secondary #2FB9D4, teal #2ED3B7, amber #F5A524, ice-cyan #8FD3FF",
+    "light": "canvas #F4F6FA, surface #FFFFFF, border #E1E7F0, text #0C1526, text-strong #0C1526, muted #6B7A91, accent #1d4ed8, accent-hover #1e40af, secondary #2FB9D4, teal #0E9E84, amber #B26A00, ice-cyan #0B6E8C",
+    "preference": "System on first load, persisted as inifore-public-theme after explicit choice",
+    "radius": "sm 6px, md 10px, lg 16px",
+    "elevation": "none; borders and whitespace"
+  },
+  "motion-conventions": {
+    "pattern": "Tactile press feedback only",
+    "value": "scale 0.98 with 140ms cubic-bezier(0.16, 1, 0.3, 1) on button press",
+    "state-panels": "instant, no animation",
+    "reduced-motion": "existing global media query sets all durations to 0.01ms; no running animations",
+    "removed": "revealed setTimeout hero entrance animation (unnecessary animation per impeccable rules)"
+  },
+  "completed-phases": {
+    "design-foundation": true,
+    "reference-lock": true,
+    "implementation": true,
+    "anti-vibecode-review": true,
+    "impeccable-polish": true,
+    "verify-gate": true,
+    "launch-review": false
+  },
+  "files-modified": [
+    "fe/src/index.css",
+    "fe/src/App.tsx",
+    "fe/.ui-context.json",
+    "fe/vitest.config.ts",
+    "fe/src/test/setup.ts",
+    "fe/src/App.test.tsx",
+    "fe/package.json",
+    "DESIGN.md"
+  ],
+  "verification-evidence": {
+    "lint": "npm run lint passed (oxlint, 0 errors, 0 warnings)",
+    "typecheck": "tsc -b passed (strict, no any)",
+    "build": "npm run build passed (vite production build)",
+    "tests": "vitest run: 9 passed, 0 failed",
+    "palette": "DriftLock applied — dark: bg #081120, text #F2F6FC, primary #285FE8, secondary #2FB9D4, accent-teal #2ED3B7, amber #F5A524, ice-cyan #8FD3FF; light: accent #1d4ed8",
+    "accessibility": "skip link, ARIA tablist/tab/tabpanel, keyboard arrow navigation, focus management, theme toggle with aria-pressed",
+    "theme": "dark/light toggle with localStorage persistence, system preference on first load, CSS custom property swap",
+    "reduced-motion": "@media (prefers-reduced-motion: reduce) sets all durations to 0.01ms",
+    "loop": "bento grid with 5 steps (Watch, Detect, Match, Fix, Prove); Fix = step 04 (agent repairs affected code), Prove = step 05 (gates before delivery)"
+  },
+  "outstanding-issues": [
+    "Browser-based viewport checks (7 sizes) and contrast AA measurement not run in this environment",
+    "Launch passes not yet run (polish, conversion, site-readiness checklists)"
+  ]
+}

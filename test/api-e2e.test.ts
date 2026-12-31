@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createBackendHandler } from '../src/backend/api.ts';
 import { loadConfig, type WebConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import type { Database } from '../src/backend/db.ts';
 import { startWorker, type Worker } from '../src/backend/jobs.ts';
 import { createHandlers } from '../src/backend/worker.ts';
 import { git, isGitRepo } from '../src/backend/workspaces.ts';
 import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE } from '../src/backend/auth.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 
 const DEMO_REPO = join(import.meta.dirname, '..', 'examples', 'stripe-demo', 'repo');
 const SPECS = join(import.meta.dirname, '..', 'examples', 'stripe-demo', 'specs');
@@ -18,7 +19,7 @@ const AGENT = join(import.meta.dirname, 'fixtures', 'scripted-agent.mjs');
 
 interface Harness {
   base: string;
-  db: ReturnType<typeof openDatabase>;
+  db: Database;
   config: WebConfig;
   worker: Worker;
   repo: string;
@@ -39,7 +40,7 @@ async function listenEphemeral(handler: (req: never, res: never) => void): Promi
 }
 
 async function startHarness(): Promise<Harness> {
-  const root = await mkdtemp(join(tmpdir(), 'driftlock-e2e-'));
+  const root = await mkdtemp(join(tmpdir(), 'inifore-e2e-'));
   const dataDir = join(root, 'data');
   const repo = join(root, 'checkout');
   await cp(DEMO_REPO, repo, { recursive: true });
@@ -77,7 +78,7 @@ async function startHarness(): Promise<Harness> {
     DRIFTLOCK_AGENT_CMD: `node ${AGENT}`,
     DRIFTLOCK_TEST_CMD: 'node --test test/',
   });
-  const db = openDatabase(':memory:');
+  const db = await openTestDatabase();
   const worker = startWorker(db, {
     handlers: createHandlers({ db, config }),
     timeoutMs: 120_000,
@@ -103,15 +104,15 @@ async function startHarness(): Promise<Harness> {
       await worker.stop();
       await new Promise<void>((resolve) => app.close(() => resolve()));
       await new Promise<void>((resolve) => specServer.close(() => resolve()));
-      db.close();
+      await db.close();
       await rm(root, { recursive: true, force: true });
     },
   };
 }
 
 async function signIn(db: Harness['db'], config: Harness['config']): Promise<{ cookie: string; csrf: string }> {
-  const user = ensureLocalUser(db);
-  const session = createSession(db, user.id);
+  const user = await ensureLocalUser(db);
+  const session = await createSession(db, user.id);
   return {
     cookie: `${SESSION_COOKIE}=${session.token}`,
     csrf: csrfFor(config.secret, session.session.id),
@@ -145,8 +146,8 @@ async function drain(worker: Worker): Promise<void> {
   }
 }
 
-function jobStatus(db: Harness['db'], type: string): Array<Record<string, unknown>> {
-  return db.prepare('SELECT * FROM jobs WHERE type = ? ORDER BY created_at').all(type)
+async function jobStatus(db: Harness['db'], type: string): Promise<Array<Record<string, unknown>>> {
+  return (await db.all('SELECT * FROM jobs WHERE type = $1 ORDER BY created_at', [type]))
     .map((row) => ({ ...row }));
 }
 
@@ -158,7 +159,7 @@ test('acceptance: detect, investigate, prove, and refuse a local PR', { timeout:
 
   const repoResponse = await post(harness, auth, '/repos/local', { path: harness.repo, name: 'stripe-demo' });
   assert.equal(repoResponse.status, 201);
-  const repoRow = harness.db.prepare("SELECT * FROM repos WHERE full_name = 'stripe-demo'").get();
+  const repoRow = await harness.db.get('SELECT * FROM repos WHERE full_name = $1', ['stripe-demo']);
   assert.ok(repoRow);
   const repoId = String(repoRow.id);
 
@@ -172,7 +173,7 @@ test('acceptance: detect, investigate, prove, and refuse a local PR', { timeout:
     provider_override: '',
   });
   assert.equal(settingsResponse.status, 200);
-  const savedSettings = harness.db.prepare('SELECT test_cmd, agent_provider, agent_model, agent_timeout_ms, max_rounds, provider_override FROM repos WHERE id = ?').get(repoId);
+  const savedSettings = await harness.db.get('SELECT test_cmd, agent_provider, agent_model, agent_timeout_ms, max_rounds, provider_override FROM repos WHERE id = $1', [repoId]);
   assert.ok(savedSettings);
   assert.equal(savedSettings.test_cmd, 'node --test test/');
   assert.equal(savedSettings.agent_provider, 'opencode');
@@ -188,23 +189,23 @@ test('acceptance: detect, investigate, prove, and refuse a local PR', { timeout:
     label: 'sandbox',
   });
   assert.equal(sourceResponse.status, 201);
-  const sourceRow = harness.db.prepare('SELECT * FROM repo_sources WHERE repo_id = ?').get(repoId);
+  const sourceRow = await harness.db.get('SELECT * FROM repo_sources WHERE repo_id = $1', [repoId]);
   assert.ok(sourceRow);
   assert.equal(sourceRow.url, harness.specUrl);
 
   const syncResponse = await post(harness, auth, `/repos/${repoId}/sync`, {});
   assert.equal(syncResponse.status, 202);
   await drain(harness.worker);
-  const baselineJob = jobStatus(harness.db, 'sync_repo')[0];
+  const baselineJob = (await jobStatus(harness.db, 'sync_repo'))[0];
   assert.equal(baselineJob?.status, 'succeeded');
-  assert.equal(harness.db.prepare('SELECT COUNT(*) AS n FROM drift_events').get()?.n, 0);
+  assert.equal(Number((await harness.db.get('SELECT COUNT(*) AS n FROM drift_events'))?.n), 0);
 
   await harness.pullSpec('new');
   const secondSync = await post(harness, auth, `/repos/${repoId}/sync`, {});
   assert.equal(secondSync.status, 202);
   await drain(harness.worker);
 
-  const drift = harness.db.prepare('SELECT * FROM drift_events').get();
+  const drift = await harness.db.get('SELECT * FROM drift_events');
   assert.ok(drift, 'a real spec swap must create a drift event');
   const driftId = String(drift.id);
   assert.equal(drift.severity, 'breaking');
@@ -223,7 +224,7 @@ test('acceptance: detect, investigate, prove, and refuse a local PR', { timeout:
   const investigate = await post(harness, auth, `/changes/${driftId}/investigate`, {});
   assert.equal(investigate.status, 202);
   await drain(harness.worker);
-  const investigation = harness.db.prepare('SELECT * FROM investigations WHERE drift_id = ?').get(driftId);
+  const investigation = await harness.db.get('SELECT * FROM investigations WHERE drift_id = $1', [driftId]);
   assert.ok(investigation);
   assert.equal(investigation.status, 'succeeded');
   assert.equal(investigation.classification, 'affected');
@@ -233,7 +234,7 @@ test('acceptance: detect, investigate, prove, and refuse a local PR', { timeout:
   const remediate = await post(harness, auth, `/changes/${driftId}/remediate`, {});
   assert.equal(remediate.status, 202);
   await drain(harness.worker);
-  const remediation = harness.db.prepare('SELECT * FROM remediations WHERE drift_id = ?').get(driftId);
+  const remediation = await harness.db.get('SELECT * FROM remediations WHERE drift_id = $1', [driftId]);
   assert.ok(remediation);
   assert.equal(remediation.status, 'proven', String(remediation.error ?? ''));
   const report = JSON.parse(String(remediation.report)) as {
@@ -249,7 +250,7 @@ test('acceptance: detect, investigate, prove, and refuse a local PR', { timeout:
   const patch = String(remediation.diff ?? '');
   assert.match(patch, /src\/invoice\.mjs/);
   assert.match(patch, /test\/invoice-object\.test\.mjs/);
-  assert.equal(harness.db.prepare('SELECT COUNT(*) AS n FROM pull_requests').get()?.n, 0);
+  assert.equal(Number((await harness.db.get('SELECT COUNT(*) AS n FROM pull_requests'))?.n), 0);
 
   const afterRes = await fetch(`${harness.base}/api/v1/changes/${driftId}`, { headers: { cookie: auth.cookie } });
   assert.equal(afterRes.status, 200);
@@ -277,7 +278,7 @@ test('acceptance: detect, investigate, prove, and refuse a local PR', { timeout:
   assert.equal(prAttempt.status, 409);
   const prBody = await prAttempt.json();
   assert.match(String(prBody.error ?? ''), /Connect this repository through GitHub/);
-  assert.equal(harness.db.prepare('SELECT COUNT(*) AS n FROM pull_requests').get()?.n, 0);
+  assert.equal(Number((await harness.db.get('SELECT COUNT(*) AS n FROM pull_requests'))?.n), 0);
 
   for (const artifact of ['packet.json', 'decision.json', 'run.json']) {
     const response = await fetch(`${harness.base}/api/v1/changes/${driftId}/artifacts/${artifact}`, { headers: { cookie: auth.cookie } });

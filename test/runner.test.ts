@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createBackendHandler } from '../src/backend/api.ts';
 import { loadConfig, type WebConfig } from '../src/backend/config.ts';
-import { openDatabase } from '../src/backend/db.ts';
+import type { Database } from '../src/backend/db.ts';
 import { startWorker, type Worker } from '../src/backend/jobs.ts';
 import { createHandlers } from '../src/backend/worker.ts';
 import { git, isGitRepo } from '../src/backend/workspaces.ts';
 import { createSession, csrfFor, ensureLocalUser, SESSION_COOKIE } from '../src/backend/auth.ts';
+import { openTestDatabase } from './helpers/postgres.ts';
 import {
   buildRepositoryDispatch,
   buildRunnerJob,
@@ -75,7 +76,7 @@ function sampleResult(jobId: string): RunnerResult {
       },
       unverified: [],
     },
-    branch: 'driftlock/src-invoice-mjs-abc',
+    branch: 'inifore/src-invoice-mjs-abc',
     patch: 'diff --git a/src/invoice.mjs b/src/invoice.mjs',
     changedFiles: ['src/invoice.mjs'],
     files: [{ path: 'src/invoice.mjs', content: 'export function formatAmount(){}' }],
@@ -105,7 +106,7 @@ test('runner protocol: job round trip, signatures, expiry and dispatch envelope'
   assert.equal(isExpired(new Date(Date.now() + 60_000).toISOString()), false);
 
   const dispatch = buildRepositoryDispatch(job, 'http://server/api/runner/jobs/job_sample');
-  assert.equal(dispatch.event_type, 'driftlock-run');
+  assert.equal(dispatch.event_type, 'inifore-run');
   assert.equal(dispatch.client_payload.jobId, job.jobId);
   assert.equal(dispatch.client_payload.jobToken, job.jobToken);
   assert.equal(dispatch.client_payload.jobUrl, 'http://server/api/runner/jobs/job_sample');
@@ -175,7 +176,7 @@ async function startRunnerPool(workdir: string): Promise<RunnerPool> {
 
 interface Harness {
   base: string;
-  db: ReturnType<typeof openDatabase>;
+  db: Database;
   config: WebConfig;
   worker: Worker;
   repo: string;
@@ -197,7 +198,7 @@ async function listenEphemeral(handler: (req: never, res: never) => void): Promi
 }
 
 async function startHarness(): Promise<Harness> {
-  const root = await mkdtemp(join(tmpdir(), 'driftlock-runner-'));
+  const root = await mkdtemp(join(tmpdir(), 'inifore-runner-'));
   const dataDir = join(root, 'data');
   const repo = join(root, 'checkout');
   const runnerWorkdir = join(root, 'runner');
@@ -239,7 +240,7 @@ async function startHarness(): Promise<Harness> {
     DRIFTLOCK_TEST_CMD: 'node --test test/',
     DRIFTLOCK_RUNNER_URL: pool.url,
   });
-  const db = openDatabase(':memory:');
+  const db = await openTestDatabase();
   const worker = startWorker(db, {
     handlers: createHandlers({ db, config }),
     timeoutMs: 120_000,
@@ -267,15 +268,15 @@ async function startHarness(): Promise<Harness> {
       await new Promise<void>((resolve) => app.close(() => resolve()));
       await new Promise<void>((resolve) => specServer.close(() => resolve()));
       await pool.close();
-      db.close();
+      await db.close();
       await rm(root, { recursive: true, force: true });
     },
   };
 }
 
 async function signIn(harness: Harness): Promise<{ cookie: string; csrf: string }> {
-  const user = ensureLocalUser(harness.db);
-  const session = createSession(harness.db, user.id);
+  const user = await ensureLocalUser(harness.db);
+  const session = await createSession(harness.db, user.id);
   return {
     cookie: `${SESSION_COOKIE}=${session.token}`,
     csrf: csrfFor(harness.config.secret, session.session.id),
@@ -316,7 +317,7 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
   const auth = await signIn(harness);
   const repoResponse = await post(harness, auth, '/repos/local', { path: harness.repo, name: 'stripe-demo' });
   assert.equal(repoResponse.status, 201);
-  const repoRow = harness.db.prepare("SELECT * FROM repos WHERE full_name = 'stripe-demo'").get();
+  const repoRow = await harness.db.get('SELECT * FROM repos WHERE full_name = $1', ['stripe-demo']);
   assert.ok(repoRow);
   const repoId = String(repoRow.id);
 
@@ -330,18 +331,18 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
 
   await post(harness, auth, `/repos/${repoId}/sync`, {});
   await drain(harness.worker);
-  assert.equal(harness.db.prepare('SELECT COUNT(*) AS n FROM drift_events').get()?.n, 0);
+  assert.equal(Number((await harness.db.get('SELECT COUNT(*) AS n FROM drift_events'))?.n), 0);
 
   await harness.pullSpec('new');
   await post(harness, auth, `/repos/${repoId}/sync`, {});
   await drain(harness.worker);
-  const drift = harness.db.prepare('SELECT * FROM drift_events').get();
+  const drift = await harness.db.get('SELECT * FROM drift_events');
   assert.ok(drift, 'a real spec swap must create a drift event');
   const driftId = String(drift.id);
 
   await post(harness, auth, `/changes/${driftId}/investigate`, {});
   await drain(harness.worker);
-  const investigation = harness.db.prepare('SELECT * FROM investigations WHERE drift_id = ?').get(driftId);
+  const investigation = await harness.db.get('SELECT * FROM investigations WHERE drift_id = $1', [driftId]);
   assert.ok(investigation);
   assert.equal(investigation.classification, 'affected');
 
@@ -351,8 +352,8 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
   const remediateBody = await remediate.json();
   assert.ok(remediateBody.jobId, 'runner dispatch job queued');
   await drain(harness.worker);
-  assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE type = 'remediate'").get()?.n, 0);
-  assert.equal(harness.db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE type = 'dispatch_runner'").get()?.n, 1);
+  assert.equal(Number((await harness.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'remediate'"))?.n), 0);
+  assert.equal(Number((await harness.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'dispatch_runner'"))?.n), 1);
   assert.equal(harness.pool.jobs.length, 1);
 
   const outcome = await harness.pool.completed();
@@ -361,7 +362,7 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
   assert.equal(outcome.result.status, 'succeeded');
   assert.equal(outcome.result.report?.proven, true);
 
-  const remediation = harness.db.prepare('SELECT * FROM remediations WHERE drift_id = ?').get(driftId);
+  const remediation = await harness.db.get('SELECT * FROM remediations WHERE drift_id = $1', [driftId]);
   assert.ok(remediation);
   assert.equal(remediation.status, 'proven', String(remediation.error ?? ''));
   const report = JSON.parse(String(remediation.report)) as {
@@ -387,10 +388,10 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
   assert.equal(runMeta.mode, 'runner');
   assert.equal(runMeta.runner?.status, 'succeeded');
   assert.ok(runMeta.runner?.jobId);
-  assert.match(String(runMeta.runner?.branch ?? ''), /^driftlock\//);
+  assert.match(String(runMeta.runner?.branch ?? ''), /^inifore\//);
 
   // The server-side dispatch job succeeded and the runner job is fetchable only with its token.
-  const dispatchJob = harness.db.prepare("SELECT * FROM jobs WHERE type = 'dispatch_runner'").get();
+  const dispatchJob = await harness.db.get("SELECT * FROM jobs WHERE type = 'dispatch_runner'");
   assert.ok(dispatchJob);
   assert.equal(dispatchJob.status, 'succeeded');
   const jobId = String(dispatchJob.id);
@@ -436,6 +437,6 @@ test('runner simulation: server dispatches a job, the runner proves it, and the 
     result: downgraded,
   });
   assert.equal(downgradeCallback.status, 200);
-  const afterDowngrade = harness.db.prepare('SELECT status FROM remediations WHERE drift_id = ?').get(driftId);
+  const afterDowngrade = await harness.db.get('SELECT status FROM remediations WHERE drift_id = $1', [driftId]);
   assert.equal(afterDowngrade?.status, 'not_proven');
 });
