@@ -6,7 +6,9 @@
 
 The authenticated application is **Operate** mode. The visitor completes a task: understand what a provider change did to their code, and get a trustworthy repair. Scanability, density, and precise technical presentation outrank expression. Brand lives in precise details.
 
-The public landing page (`frontend/src/pages/LandingPage.tsx`) is **Persuade** mode and owns a separate "Color Field" visual identity. It is not touched by this system. Marketing and product share the official Inifore palette but nothing else.
+**Status of this design system:** The colour, layout, component, and motion tokens defined in this document (Scope D) describe the **future authenticated product application**. They are locked design decisions but are **not yet implemented** in CSS. No product interface exists yet.
+
+The public landing page (`frontend/src/pages/LandingPage.tsx`) is **Persuade** mode and owns a separate "Color Field" visual identity. It is not touched by this system. Marketing and product share the official Inifore palette but nothing else. The landing page's colours are defined in `fe/src/index.css` under `.inifore-landing` (Scope C) and remain unchanged by this document.
 
 ## Reference Lock
 
@@ -74,6 +76,10 @@ Inter Variable for all product UI text. IBM Plex Mono for code, file paths, fiel
 Type scale steps are fixed pixels, not `em`, so they do not compound. Display type is never oversized in the app: the app is an instrument, not a poster.
 
 ## Colour System
+
+**Scope D — Authenticated product application (future).** The tokens below are the locked design system for the authenticated product application described in this document. They are not yet implemented in CSS. No product interface exists yet. Do not modify these values without re-approval through the design stage lifecycle.
+
+The landing page uses a separate Scope C palette (`.inifore-landing` in `fe/src/index.css`) and is not affected by these tokens.
 
 ### Dark theme (primary)
 
@@ -268,6 +274,8 @@ frontend/src/styles.css
   @layer marketing    → landing-page-only rules, scoped under .color-field
 ```
 
+**Implementation status:** The `@layer components`, `@layer legacy`, and `.app-shell` scope class are **planned but not yet implemented**. No authenticated product interface exists in the repository. The only rendered interface is the landing page, which uses `.inifore-landing` scope class under `@layer marketing` conventions.
+
 Rules:
 
 1. The legacy layer's `.hidden` `!important` is removed and replaced with a scoped rule that cannot reach Tailwind utilities. Verified against the landing page test.
@@ -278,7 +286,9 @@ Rules:
 
 ## Scope Boundaries
 
-- The landing page is not modified by this work except to remove the `.hidden` conflict and to share the base layer rules.
+- **Landing page (implemented):** Uses Scope C palette (`.inifore-landing` in `fe/src/index.css`). Not modified by this work except to remove the `.hidden` conflict and to share the base layer rules.
+- **Authenticated product application (future, planned):** Uses Scope D tokens defined in this document (Colour System, Layout, Components, Motion sections). Not yet implemented. No `.app-shell` scope class or product theme CSS exists yet.
+
 - No backend contract changes. No new endpoints. The API surface is fixed.
 - Existing routes, authentication, and job watching are unchanged.
 - All existing data comes from the endpoints the backend already serves. Where a distribution is needed (severity, classification, provider counts), it is computed client-side from `/api/v1/changes`.

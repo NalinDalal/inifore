@@ -1,0 +1,43 @@
+# inifore
+
+inifore — Dependabot for APIs, but it proves the fix first.
+
+inifore watches third-party API contracts (Stripe, Twilio, OpenAI, etc.), detects breaking changes, finds where your code calls the changed fields, generates focused repairs, proves each fix with deterministic red/green/conformance gates, and opens a pull request you review. Nothing lands silently.
+
+## Core value proposition
+
+- **Detects API drift** across third-party providers, not just your own dependencies
+- **Generates focused fixes** for the exact call sites that changed
+- **Proves every fix** with red/green/conformance gates before a PR exists
+- **Per-repo pricing** — $29/repo/month, 10 proven fixes included, no per-seat fees
+- **Free tier** — 1 repo, 1 high-churn API, 2 proven fixes/month, no credit card
+
+## How it works
+
+1. Subscribe to a high-churn API changelog (e.g., Stripe)
+2. inifore watches your repos for call sites that use changed fields
+3. When a breaking change lands, inifore generates a targeted repair
+4. Deterministic gates verify: red (test fails on base), green (test passes with fix), conformance (fix matches new spec)
+5. A tested PR is opened for your review — nothing merges without your approval
+
+## Pricing
+
+- Free: 1 repo, 1 API, 2 proven fixes/month
+- Pro: $29/repo/month, unlimited repos and APIs, 10 proven fixes/repo/month
+- Team: $99/month, up to 5 repos, fix history dashboard, priority support
+- Scale: $299/month, up to 20 repos, priority models, higher concurrency
+- Enterprise: Custom — unlimited repos, SSO/SAML, self-host, SLA/DPA
+
+## BYOK model
+
+inifore charges a software fee for orchestration and verification. Customers bring their own model-provider key (BYOK) and pay inference costs directly to their model provider. Ongoing LLM costs are not included in the software fee.
+
+## Why inifore vs competitors
+
+Most API tools (Dependabot, Oasdiff, Useoptic, Pactflow, Postman, Treblle, Smartbear, Bump.sh, Breakwatch, Speakeasy, Mend) only *detect* changes. inifore detects, fixes, proves, and delivers a tested PR. Per-repo pricing means you're not charged per developer seat or per API call.
+
+## Resources
+
+- Pricing: https://inifore.dev/pricing
+- Competitors: https://inifore.dev/competitors
+- GitHub: https://github.com/inifore

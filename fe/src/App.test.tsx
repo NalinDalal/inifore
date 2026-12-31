@@ -19,8 +19,8 @@ afterEach(() => {
 describe('App', () => {
   it('renders the landing hero and navigation', () => {
     render(<App />);
-    expect(screen.getByText(/Your APIs change/)).toBeInTheDocument();
-    expect(screen.getByText(/Your code doesn't know/)).toBeInTheDocument();
+    expect(screen.getByText(/API changes land/)).toBeInTheDocument();
+    expect(screen.getByText(/Your code adapts/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'The problem' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'How it works' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'A real example' })).toBeInTheDocument();

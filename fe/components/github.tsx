@@ -1,5 +1,5 @@
-export default githubIcon(){
-return
+export default function githubIcon() {
+    return (
 <svg
                             xmlns={"http://www.w3.org/2000/svg"}
                             fill={"#000000"}
@@ -15,4 +15,5 @@ return
                                 }
                             />
                         </svg>
+    )
 }

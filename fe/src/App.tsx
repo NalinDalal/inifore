@@ -271,19 +271,18 @@ export default function App() {
                         <div className="max-[900px]:max-w-[700px]">
                             <div className="flex items-center gap-2.25 font-mono text-[10px] leading-none font-medium tracking-[0.13em] text-(--cyan)">
                                 <span className="inline-block h-[7px] w-[7px] rounded-full bg-(--teal) shadow-[0_0_0_4px_color-mix(in_srgb,var(--teal)_13%,transparent)]" />
-                                API DRIFT, MADE ACTIONABLE
+                                DEPENDABOT FOR APIS — IT PROVES THE FIX FIRST
                             </div>
                             <h1 className="mt-[25px] mb-[22px] text-[clamp(43px,5vw,66px)] leading-[1.07] font-bold tracking-[-0.065em] max-[640px]:text-[43px]">
-                                Your APIs change.
+                                API changes land.
                                 <br />
-                                <em>Your code doesn't know.</em>
+                                <em>Your code adapts. Automatically.</em>
                             </h1>
                             <p className="max-w-[500px] text-[15px] leading-[1.85] text-(--muted) max-[640px]:text-[13px]">
-                                A provider can change a field your application
-                                depends on without changing a single line in
-                                your repository. Inifore connects that change to
-                                your code, prepares a repair, and checks the
-                                result before it reaches review.
+                                inifore detects breaking changes across your
+                                third-party APIs, generates the fix, proves it
+                                against your tests, and opens a PR. You review.
+                                That's it.
                             </p>
                             <div className="mt-[31px] flex items-center gap-[25px] max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-[17px]">
                                 <a
@@ -908,6 +907,100 @@ export default function App() {
                     <div className="mt-[18px] text-[13px] text-(--muted)">
                         Not another place to read API updates. A way to
                         understand what those updates mean for your code.
+                    </div>
+                </section>
+
+                <section
+                    id="vs"
+                    className="mx-auto max-w-[1240px] border-t border-(--line) px-[34px] py-[112px] max-[640px]:px-[18px] max-[640px]:py-[75px]"
+                >
+                    <div className="flex items-center gap-2.25 font-mono text-[10px] leading-none font-medium tracking-[0.13em] text-(--cyan)">
+                        04.5 / VS THE REST
+                    </div>
+                    <h2 className="mt-[22px] mb-[17px] text-[clamp(34px,4vw,49px)] leading-[1.12] tracking-[-0.06em] max-[640px]:text-[35px]">
+                        Not another changelog reader.
+                    </h2>
+                    <p className="max-w-[500px] text-[13px] leading-[1.85] text-(--muted) max-[640px]:text-[13px]">
+                        Most tools tell you an API changed. inifore proves the fix
+                        before it reaches your codebase — and prices per repo, not
+                        per seat or per API call.
+                    </p>
+                    <div className="mt-[40px] overflow-x-auto border border-(--line) bg-(--surface)">
+                        <table className="w-full text-left border-collapse">
+                            <thead>
+                                <tr className="border-b border-(--line)">
+                                    <th className="px-6 py-4 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-(--quiet)"></th>
+                                    <th className="px-6 py-4 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-(--quiet)"></th>
+                                    <th className="px-6 py-4 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-(--text)">Detects API drift</th>
+                                    <th className="px-6 py-4 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-(--text)">Generates the fix</th>
+                                    <th className="px-6 py-4 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-(--text)">Proves it before PR</th>
+                                    <th className="px-6 py-4 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-(--text)">Per-repo pricing</th>
+                                    <th className="px-6 py-4 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-(--text)">Free tier</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr className="border-b border-(--line)">
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">inifore</td>
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">$29/repo</td>
+                                    <td className="px-6 py-4 text-(--text)">✓</td>
+                                    <td className="px-6 py-4 text-(--text)">✓</td>
+                                    <td className="px-6 py-4 text-(--text)">✓ red/green/conformance gates</td>
+                                    <td className="px-6 py-4 text-(--text)">✓</td>
+                                    <td className="px-6 py-4 text-(--text)">✓ 1 repo, 2 PRs/mo</td>
+                                </tr>
+                                <tr className="border-b border-(--line)">
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Dependabot</td>
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Free</td>
+                                    <td className="px-6 py-4 text-(--text)">✓ your deps only</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">— no proof gate</td>
+                                    <td className="px-6 py-4 text-(--muted)">— per-org</td>
+                                    <td className="px-6 py-4 text-(--muted)">✓</td>
+                                </tr>
+                                <tr className="border-b border-(--line)">
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Oasdiff</td>
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Free</td>
+                                    <td className="px-6 py-4 text-(--text)">✓ OpenAPI only</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">✓</td>
+                                </tr>
+                                <tr className="border-b border-(--line)">
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Useoptic</td>
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Paid</td>
+                                    <td className="px-6 py-4 text-(--text)">✓ traffic-based</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">Limited</td>
+                                </tr>
+                                <tr className="border-b border-(--line)">
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Pactflow</td>
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Paid</td>
+                                    <td className="px-6 py-4 text-(--text)">✓ contracts</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">Trial</td>
+                                </tr>
+                                <tr className="border-b border-(--line)">
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Postman / Treblle / Smartbear / Bump.sh / Speakeasy / Breakwatch / Mend</td>
+                                    <td className="px-6 py-4 font-mono text-[10px] text-(--muted)">Paid</td>
+                                    <td className="px-6 py-4 text-(--text)">Partial</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">—</td>
+                                    <td className="px-6 py-4 text-(--muted)">Per-seat / per-call</td>
+                                    <td className="px-6 py-4 text-(--muted)">Trial / none</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div className="mt-[24px] text-[13px] text-(--muted)">
+                        The difference: inifore watches third-party API contracts
+                        (Stripe, Twilio, OpenAI), finds where your code calls them,
+                        writes the fix, proves it with deterministic gates, and opens
+                        a PR you review. Nothing else does all four.
                     </div>
                 </section>
 
