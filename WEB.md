@@ -9,7 +9,9 @@ src/backend/       independent API daemon (owns DB, worker, scheduler, SSE)
   main.ts          entry point: config, database, recovery, worker, scheduler, HTTP
   api.ts           versioned /api/v1/* JSON routes, auth, SSE, writes
   routes/          github (install + webhook), aiSettings, api (runner/jobs/health), context
-  db.ts            SQLite schema, row mapping, authorization-scoped getters
+  schema.ts        PostgreSQL table definitions (Drizzle schema source of truth)
+  pg.ts            pool, Database wrapper, migrations, readiness, transactions
+  db.ts            row mapping and authorization-scoped data access
   auth.ts          hashed sessions, CSRF, local and GitHub users
   apiAuth.ts       bearer dl_live_ API keys + cookie/CSRF auth for API routes
   crypto.ts        AES-256-GCM token encryption, HMAC, constant-time compare
@@ -22,8 +24,8 @@ src/backend/       independent API daemon (owns DB, worker, scheduler, SSE)
   queries.ts       read models for the JSON API
   models.ts        response DTO types (never expose secrets/internal config)
   ai/              BYOK + managed AI credentials, adapters
-frontend/index.html  static API client (all screens, no build step, no SSR)
-src/frontend/main.ts static dev server + /api proxy for the frontend (:5173)
+frontend/src/     React + TypeScript + Vite API client (all screens, no SSR)
+frontend/server.ts static server for frontend/dist + /api proxy (:5173)
 src/cli-api.ts       API-only CLI client
 ```
 
@@ -31,7 +33,13 @@ The runner contract lives in `src/runner.ts` and `src/runner/`: protocol types a
 
 ## Run it locally
 
-Requires Node 24+ (developed on Node 26) and git. There are no runtime dependencies and no build step.
+Requires Node 24+ (developed on Node 26), git, and PostgreSQL 16 (the repo includes Docker Compose). The backend uses Drizzle ORM + `pg` and applies its migrations on startup; if PostgreSQL is unreachable the backend fails fast. The web client under `frontend/` has its own dependencies: install them once with `npm install --prefix frontend`, then `npm run frontend:build` (or `npm run app`, which builds for you).
+
+**Start PostgreSQL:**
+```bash
+docker compose up -d        # postgres:16 on 127.0.0.1:5432 (inifore/inifore/inifore)
+```
+Set `DATABASE_URL` in `.env` if you use another server; the default matches the Compose service. `DATABASE_POOL_MAX` optionally caps the pool (default 10).
 
 **Personal / local mode (one command):**
 ```bash
@@ -82,7 +90,7 @@ Create one App per deployment, under the account or organization that will own t
    - Repository → Pull requests: **Read and write** (draft PR, state).
    - Repository → Metadata: **Read** (always on).
    - Nothing else. No administration, no workflows, no merge.
-3. **Subscribe to events**: `Installation`, `Installation repositories`, `Push`, `Pull request`. DriftLock verifies every delivery's HMAC and ignores duplicates by delivery id.
+3. **Subscribe to events**: `Installation`, `Installation repositories`, `Push`, `Pull request`. Inifore verifies every delivery's HMAC and ignores duplicates by delivery id.
 4. **Create a private key** and download the `.pem`. Generate a client secret.
 5. **Set the environment**:
 
@@ -93,7 +101,7 @@ GITHUB_APP_PRIVATE_KEY="$(cat your-app.private-key.pem)"
 GITHUB_CLIENT_ID=Iv1...
 GITHUB_CLIENT_SECRET=...
 GITHUB_WEBHOOK_SECRET=...
-DRIFTLOCK_PUBLIC_URL=https://driftlock.example.com
+DRIFTLOCK_PUBLIC_URL=https://inifore.example.com
 DRIFTLOCK_SECRET=<32+ random bytes, hex or base64>
 NODE_ENV=production
 DRIFTLOCK_AGENT_CMD="opencode run"
@@ -105,17 +113,17 @@ DRIFTLOCK_AGENT_CMD="opencode run"
 
 ### What the pull request action does
 
-`POST /api/v1/changes/:id/create-pr` refuses unless all of the following hold: the remediation is `proven`, the repository is GitHub-connected with a live installation, and the App is configured. It then creates a **draft** pull request from a branch named `driftlock/<provider>-<short-id>`, with the gates and caveats in the body. It never merges, force-pushes, or deploys. Webhook events update the stored PR state.
+`POST /api/v1/changes/:id/create-pr` refuses unless all of the following hold: the remediation is `proven`, the repository is GitHub-connected with a live installation, and the App is configured. It then creates a **draft** pull request from a branch named `inifore/<provider>-<short-id>`, with the gates and caveats in the body. It never merges, force-pushes, or deploys. Webhook events update the stored PR state.
 
 ## Ephemeral runner mode
 
 Set `DRIFTLOCK_RUNNER_URL` (direct HTTP runner endpoint) or `DRIFTLOCK_RUNNER_GITHUB_REPO=owner/repo` (GitHub `repository_dispatch`) to move remediation execution off the server. `POST /changes/:id/remediate` then queues a `dispatch_runner` job instead of a server-side `remediate` job. The server pins the current HEAD, packages the pre-change baseline and call-site contracts into a signed `RunnerJob`, marks the remediation `verifying`, and sends the job.
 
-- **Outbound**: `POST <DRIFTLOCK_RUNNER_URL>` with the full job, or GitHub `repository_dispatch` (`event_type: driftlock-run`) with a small envelope (`jobId`, `jobToken`, `jobUrl`, `callbackUrl`).
+- **Outbound**: `POST <DRIFTLOCK_RUNNER_URL>` with the full job, or GitHub `repository_dispatch` (`event_type: inifore-run`) with a small envelope (`jobId`, `jobToken`, `jobUrl`, `callbackUrl`).
 - **Job fetch**: `GET /api/runner/jobs/:id` requires `Authorization: Bearer <jobToken>` and returns the stored job before it expires (2 hour TTL).
-- **Runner**: `node src/runner.ts run-job --job-url ... --job-token ... --workdir .` checks out the pinned commit, writes the baseline/contracts into `.driftlock`, runs `runFix`, parcels a branch + patch, optionally opens a draft PR when `DRIFTLOCK_PR_TOKEN` is present, then posts the result to `callbackUrl` signed with the per-job token.
+- **Runner**: `node src/runner.ts run-job --job-url ... --job-token ... --workdir .` checks out the pinned commit, writes the baseline/contracts into `.inifore`, runs `runFix`, parcels a branch + patch, optionally opens a draft PR when `DRIFTLOCK_PR_TOKEN` is present, then posts the result to `callbackUrl` signed with the per-job token.
 - **Inbound**: `POST /api/runner/callback` verifies the signature with a token derived as `HMAC(DRIFTLOCK_SECRET, "runner-job:" + jobId)`. A valid result that claims success without `report.proven` is downgraded to `not_proven`. Unknown jobs are 404, forged signatures 401, expired jobs 409.
-- **Template**: copy `examples/runner/driftlock-runner.yml` into the runner repo; switch `runs-on` for Blacksmith.
+- **Template**: copy `examples/runner/inifore-runner.yml` into the runner repo; switch `runs-on` for Blacksmith.
 
 In runner mode `DRIFTLOCK_AGENT_CMD` is still configured on the server: it is the agent command string placed in the job for the runner to execute, not a command the server runs.
 
@@ -124,8 +132,8 @@ In runner mode `DRIFTLOCK_AGENT_CMD` is still configured on the server: it is th
 - **Durable jobs**: every action is a row in `jobs`. Progress, attempt count, error, and result survive refresh and restart. Sync and PR-state refresh retry up to three times; investigation, remediation, and PR creation are one-shot because repeating them can duplicate side effects. Startup recovery requeues safe work and marks interrupted one-shot work failed for manual review.
 - **Timeouts**: `DRIFTLOCK_JOB_TIMEOUT_MS` bounds each job; `DRIFTLOCK_AGENT_TIMEOUT_MS` bounds the external agent. A timeout fails the job, never reports success.
 - **Artifacts**: `packet.json`, `decision.json`, `agent.log`, `run.json` are served through an allowlist scoped to the owning account. Anything else is a 404.
-- **Data**: SQLite at `$DRIFTLOCK_DATA_DIR/driftlock.db`; workspaces under `$DRIFTLOCK_DATA_DIR/workspaces`; run artifacts under `$DRIFTLOCK_DATA_DIR/runs`. Back up the data directory to preserve history.
-- **Health**: `GET /api/v1/healthz` reports `{ ok, githubApp, agent }` without exposing secrets; `/healthz` is the legacy alias.
+- **Data**: durable state in PostgreSQL (`DATABASE_URL`), with Drizzle migrations in `drizzle/` applied on startup under an advisory lock. Workspaces live under `$INIFORE_DATA_DIR/workspaces` and run artifacts under `$INIFORE_DATA_DIR/runs`. Back up both PostgreSQL and the data directory to preserve history.
+- **Health**: `GET /api/v1/healthz` pings PostgreSQL and reports `{ ok, database, githubApp, agent }` (200 when ready, 503 when the database is unavailable) without exposing secrets; `/healthz` is the legacy alias.
 
 ## Verification status
 
@@ -141,7 +149,7 @@ Not yet verified against live GitHub (no App credentials in this environment): O
 
 ## Limits
 
-- One server process owns the job worker. Running multiple instances against one SQLite file is not supported yet.
-- SQLite is the only store; there is no horizontal scaling story.
-- The agent is an external command. DriftLock never calls an LLM itself, so a deployment without `DRIFTLOCK_AGENT_CMD` can detect changes but cannot investigate or fix them.
+- PostgreSQL is the only backend store; there is no SQLite/PostgreSQL dual runtime or automatic fallback.
+- Job claiming is atomic in PostgreSQL, but running multiple backend instances and horizontal scaling are not yet a validated deployment story.
+- The agent is an external command. Inifore never calls an LLM itself, so a deployment without `DRIFTLOCK_AGENT_CMD` can detect changes but cannot investigate or fix them.
 - Without runner mode, repository code is read by the server-side engine and by the agent command. With `DRIFTLOCK_RUNNER_URL` or `DRIFTLOCK_RUNNER_GITHUB_REPO` set, remediation executes on the ephemeral runner instead; the server still clones GitHub workspaces for sync/discovery and contract capture. Connect only repositories you are willing to have synced on the server.

@@ -3,7 +3,7 @@
 This packet is the deterministic evidence for one verified API drift. Your job is to fix the affected code so every required acceptance criterion passes.
 
 ## Context
-- Repo: /tmp/driftlock-stripe-demo/repo
+- Repo: /tmp/inifore-stripe-demo/repo
 - Generated: 2026-12-28T10:40:28.787Z
 - Test command: `node --test test/invoice.test.mjs`
 

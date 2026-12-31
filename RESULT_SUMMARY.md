@@ -1,4 +1,4 @@
-# DriftLock End-to-End LLM Remediation Test — RESULT SUMMARY
+# Inifore End-to-End LLM Remediation Test — RESULT SUMMARY
 
 ## Overall Status: PASS ✅
 
@@ -39,12 +39,12 @@
 - ❌ Fabricate success or claim without independent proof
 
 ### Safety model verified
-DriftLock's deterministic proof gates independently verified the fix without trusting the agent's claim. The red gate reverted files and showed tests still pass without the fix. The conformance gate verified no invented fields. Only after all 3 gates passed was `proven=true` established.
+Inifore's deterministic proof gates independently verified the fix without trusting the agent's claim. The red gate reverted files and showed tests still pass without the fix. The conformance gate verified no invented fields. Only after all 3 gates passed was `proven=true` established.
 
 ### Commands that worked
 ```bash
 npm test                              # 223 passed
-node src/cli.ts init <repo> --out .driftlock --baseline   # initialize
+node src/cli.ts init <repo> --out .inifore --baseline   # initialize
 node src/observe.ts <repo> --watch=<url> --baseline ...   # detect drift
 node src/cli.ts brief <repo> ...       # build fix brief
 node src/fix.ts <repo> --agent "opencode run -m opencode/nemotron-3.5-lightning-free --auto" ... # remediate + prove

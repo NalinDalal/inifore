@@ -2,7 +2,7 @@
 
 Inifore detects provider API contract changes, finds affected code in a customer repo, applies a fix with an agent, verifies the fix independently, and packages a draft PR only when the fix is proven.
 
-> **Architecture: frozen.** Inifore runs as an independent persistent backend daemon with a versioned JSON API + SSE, a static replaceable web client, and an API-only CLI. The legacy SSR application has been removed. Work now focuses on product functionality and reliability within this architecture; see [docs/architecture.md](docs/architecture.md) for the contract, boundaries, and change policy.
+> **Architecture: frozen.** Inifore runs as an independent persistent backend daemon with a versioned JSON API + SSE, a replaceable web client (React + Vite, built to `frontend/dist`), and an API-only CLI. The legacy SSR application has been removed. Work now focuses on product functionality and reliability within this architecture; see [docs/architecture.md](docs/architecture.md) for the contract, boundaries, and change policy.
 
 ## 1. What it is
 
@@ -25,14 +25,14 @@ Inifore detects provider API contract changes, finds affected code in a customer
 | Capability | Status | Notes |
 |---|---|---|
 | API usage scan + contract capture | Implemented | Static/heuristic; misses dynamic/indirect dataflow (see `LIMITATIONS.md`). |
-| Provider source discovery / watch config | Implemented (partial coverage) | Built-in rules for Stripe/GitHub/Slack; others need `.driftlockrc.json`. |
+| Provider source discovery / watch config | Implemented (partial coverage) | Built-in rules for Stripe/GitHub/Slack; others need `.iniforerc.json`. |
 | Spec/changelog diff + baseline evidence | Implemented | Structured spec diff proven; prose changelog cannot bind to code fields without structured encoding. |
 | Impact mapping to source | Implemented | Deterministic field/provider matching; known false-negative boundaries documented by tests. |
 | Agent investigation/remediation engine | Implemented | Shell-agent and native LLM tool-loop paths exist. |
 | Real model web/CLI wiring | Implemented | Uses `OPENAI_API_KEY` + `OPENAI_BASE_URL` + `OPENAI_MODEL` (OpenAI-compatible; Cloudflare supported). No fake-model fallback. |
 | Independent proof gates (red/green/conformance/integrity) | Implemented | Blocks unproven/bad fixes. Gates are scoped, not live-production proof. |
 | PR packaging / refusal on unproven | Implemented | Local PR preview + refusal tested. |
-| GitHub App connect/clone/draft PR | **Proven live (2026-12-28)** | Connected `NalinDalal/driftlock-acceptance-fixture`, cloned via installation token, remediated with real agent, opened draft PR #5. Interactive browser OAuth remains covered by auth tests. |
+| GitHub App connect/clone/draft PR | **Proven live (2026-12-28)** | Connected `NalinDalal/inifore-acceptance-fixture`, cloned via installation token, remediated with real agent, opened draft PR #5. Interactive browser OAuth remains covered by auth tests. |
 | Real-agent Phase 5 webhook remediation (product API) | **Proven (2026-12-28)** | Backend API run with `opencode run` produced source + regression test changes; all gates passed. Automated in `test/api-webhook-e2e.test.ts`. |
 | External developer end-to-end workflow | Not proven | No independent outside-developer run. |
 | Automatic provider monitoring | Out of MVP scope (manual scan acceptable) | Polling/autopilot flags exist but not validated as product workflow. |
@@ -48,7 +48,7 @@ Inifore detects provider API contract changes, finds affected code in a customer
 | Regression test creation | PASS (controlled fake-model + real-agent product run) | Real-agent run added regression test to `test/webhook.test.mjs`. |
 | Independent proof | PASS (engine) | Correct fix proven and bad fix blocked in controlled tests. |
 | Bad-fix rejection / no PR on unproven | PASS | Red gate fails, `proven=false`, PR refused. |
-| GitHub draft PR (live) | PASS | Draft PR [#5](https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5) created from `inifore/stripe-…` into `stripe-webhook-proof`; `main` untouched. |
+| GitHub draft PR (live) | PASS | Draft PR [#5](https://github.com/NalinDalal/inifore-acceptance-fixture/pull/5) created from `inifore/stripe-…` into `stripe-webhook-proof`; `main` untouched. |
 | GitHub-connected Stripe flow | PASS | Live connect → clone → detect → impact `src/webhook.mjs:16` → investigate `affected` → remediate `proven` → draft PR with source + test diff. |
 | External developer validation | NOT TESTED | — |
 
@@ -72,8 +72,8 @@ Recorded run: [artifacts/validation/stripe-webhook-proof/](artifacts/validation/
 
 The same flow ran against a real GitHub repository branch with live GitHub APIs:
 
-- Connected `NalinDalal/driftlock-acceptance-fixture` at branch `stripe-webhook-proof` through `POST /api/v1/repos` using the owner's live GitHub App installation.
-- DriftLock cloned the branch, detected the Stripe `account.updated` change, matched `src/webhook.mjs:16`, investigated `affected`/`high`, remediated to `proven` (red/green/conformance PASS), and created a **draft PR** [#5](https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5) from `inifore/stripe-s6lusvxksrdj-3nt6` into `stripe-webhook-proof` with `src/webhook.mjs` and `test/webhook.test.mjs` changes. `main` stayed untouched.
+- Connected `NalinDalal/inifore-acceptance-fixture` at branch `stripe-webhook-proof` through `POST /api/v1/repos` using the owner's live GitHub App installation.
+- Inifore cloned the branch, detected the Stripe `account.updated` change, matched `src/webhook.mjs:16`, investigated `affected`/`high`, remediated to `proven` (red/green/conformance PASS), and created a **draft PR** [#5](https://github.com/NalinDalal/inifore-acceptance-fixture/pull/5) from `inifore/stripe-s6lusvxksrdj-3nt6` into `stripe-webhook-proof` with `src/webhook.mjs` and `test/webhook.test.mjs` changes. `main` stayed untouched.
 - Recorded run: [artifacts/validation/github-webhook-proof/](artifacts/validation/github-webhook-proof/README.md) (PR metadata, proof JSON, patch, investigation, read-back from GitHub).
 - Two product bugs found and fixed during the proof: `/api/v1/repos/available` was shadowed by `/api/v1/repos/:id`; explicit `defaultBranch` on repo connect was ignored. Both covered by tests.
 
@@ -105,7 +105,14 @@ Technical MVP proof is complete (local + GitHub-connected, real agent, proven ga
 
 ## 7. How to run locally (verified)
 
-**Prereqs:** Node 24+ and git.
+**Prereqs:** Node 24+, git, Docker (or a local PostgreSQL 16 server), and the web client's dependencies once per checkout: `npm install --prefix frontend`. The backend's PostgreSQL runtime dependencies (`drizzle-orm`, `pg`) and migration tooling are in the root `package.json`; install them with `npm install` if needed.
+
+Start PostgreSQL first (the backend applies Drizzle migrations on startup and fails fast if it cannot connect):
+```bash
+docker compose up -d
+```
+The default `DATABASE_URL` is `postgres://inifore:inifore@127.0.0.1:5432/inifore`; override it in `.env` for another server.
+Pool size and every wait are bounded and tunable (`DATABASE_POOL_MAX`, `DATABASE_CONNECT_TIMEOUT_MS`, `DATABASE_IDLE_TIMEOUT_MS`, `DATABASE_STATEMENT_TIMEOUT_MS`, `DATABASE_IDLE_TRANSACTION_TIMEOUT_MS`, `DATABASE_QUERY_TIMEOUT_MS`); `GET /api/v1/healthz` reports `ready`, `schema: missing`, `database: unavailable`, or `shutting_down`, and `SIGTERM`/`SIGINT` drain within `INIFORE_SHUTDOWN_TIMEOUT_MS` (default `10000`). See [docs/phase-2b4-postgres-operational-hardening.md](docs/phase-2b4-postgres-operational-hardening.md).
 
 **Easiest way to use Inifore (one command, personal/local mode):**
 ```bash
@@ -127,29 +134,55 @@ For non-Node projects, set the project test command in the repository's **Projec
 
 **Separate processes (development):**
 ```bash
-npm run dev            # backend on :3000 + frontend dev server on :5173 (proxies /api)
+npm run dev            # backend on :3000 + Vite dev server on :5173 (proxies /api)
 npm run dev:backend    # API daemon only on http://127.0.0.1:3000
-npm run dev:frontend   # frontend only on http://127.0.0.1:5173 (proxies /api to backend)
+npm run dev:frontend   # Vite dev server only on http://127.0.0.1:5173 (proxies /api to backend)
+npm run frontend:build # build the web client to frontend/dist (`npm run app` does this for you)
 npm run cli -- dashboard   # API-only CLI client (default http://127.0.0.1:3000)
 ```
 Environment files are optional; scripts load `.env` when present with `--env-file-if-exists`. Use `?api=http://host:port` on the frontend URL to point at a different backend.
-The backend owns the database, GitHub/OAuth, AI credentials, worker, scheduler
-and SSE events. The web client and CLI are replaceable API clients; stopping or
-restarting either never stops the backend. See [docs/architecture.md](docs/architecture.md).
+The backend owns the PostgreSQL database (Drizzle migrations applied on
+startup), GitHub/OAuth, AI credentials, worker, scheduler and SSE events. The
+web client and CLI are replaceable API clients; stopping or restarting either
+never stops the backend. See [docs/architecture.md](docs/architecture.md).
 
 **Tests and demos:**
 ```bash
-npm test                                                                 # full test suite (no live API)
+npm test                                                                 # full test suite against PostgreSQL (no live API)
 npm run demo -- --scenario success --out artifacts/demo                  # MVP demo harness
 npm run demo -- --scenario failure --out artifacts/demo
 ```
+Backend tests create and drop temporary `inifore_test_*` PostgreSQL databases on the server at `DATABASE_URL` (or `TEST_DATABASE_ADMIN_URL`), exercising real migrations and queries against PostgreSQL. Keep `docker compose up -d` running before `npm test`.
+
+### Migrating a legacy SQLite database (Phase 2B.2)
+
+Inifore's runtime is PostgreSQL-only. An explicit offline operator command imports **one** legacy SQLite database into an empty PostgreSQL destination:
+
+```bash
+docker compose up -d
+npm run migrate:sqlite -- --source /path/to/legacy.db \
+  --database-url postgres://inifore:inifore@127.0.0.1:5432/inifore \
+  --report /tmp/inifore-migration-report.json
+```
+
+`--database-url` defaults to `DATABASE_URL` (or `.env`); `--report` is optional but recommended. The command applies pending Drizzle migrations to the destination before importing. See `--help` for options.
+
+- **Supported sources and source selection.** The historical SQLite files are `.inifore/web/inifore.db`, `.inifore/live/inifore.db`, and `.inifore/web/inifore.db`; they are separate installations, not mergeable snapshots. You must pass exactly one `--source`. The importer has no automatic multi-source merge mode.
+- **Prerequisites.** A reachable PostgreSQL 16 server (or `docker compose up -d`) and a destination database the configured user can migrate/create tables in. The destination must contain no rows in any public table.
+- **Safety guarantees.** The SQLite source is opened read-only (`query_only`) inside a read transaction and its database file is never written, deleted, renamed, or vacuumed; the command hashes it before and after. For WAL-mode sources SQLite may create or use transient `-wal`/`-shm` sidecar files, without changing the database file contents. All inserts, row/value checks, foreign-key/uniqueness validation, and sequence handling run in one PostgreSQL transaction with table locks. Any error rolls back the whole import.
+- **Non-empty destination.** If any public destination table already has rows, the import stops before writing with a `destination_not_empty` conflict naming the tables/counts. It never truncates, drops, or overwrites destination data.
+- **Report interpretation.** The JSON report and stdout list the selected source (path, size, SHA-256, read-only status), credential-free destination (host/port/database), every destination table with status (`migrated`, `not_applicable` = absent from source, or `not_migrated` with reason), per-table source/migrated row counts, explicitly excluded legacy columns with non-null row counts (`jobs.actor`, `remediations.log_path`), validation checks, sequence before/after state, warnings, and errors. Secrets, raw row values, credentials, and database URLs are never included; sensitive row keys are redacted. Exit code is `0` only when the commit succeeded and every required validation passed (report file written when requested); otherwise `1`. Never treat a failed report as success.
+- **Limitations.** Only one SQLite source can be imported per run; there is no merging. Unknown source tables or columns other than the two documented legacy exclusions are errors. Conversions are strict (ISO timestamps with timezone, valid JSON, SQLite `0`/`1` booleans, signed 32-bit integers, exact `numeric(14,6)` values with no silent rounding); fix reported source data rather than expecting coercion. Missing source tables are reported not applicable rather than created. Unowned PostgreSQL sequences are reported and left unchanged. A source modified concurrently during import produces a warning; stop writers before running the command.
+- **Recovery after failure.** A failed or aborted run leaves the destination empty/unchanged, so fix the reported source or configuration problem and rerun the same command. After a successful import, rerunning against the same destination stops on the non-empty conflict; do not delete/truncate destination rows or edit the original SQLite file. Keep the report with the deployment record.
+
+Full pre-implementation source/schema findings and table-by-table coverage are in [docs/phase-2b2-sqlite-migration-audit.md](docs/phase-2b2-sqlite-migration-audit.md). The production cutover runbook (backup/restore, write quiescence, cutover checks, recovery, and operator checklist) is in [docs/phase-2b3-production-cutover.md](docs/phase-2b3-production-cutover.md).
 
 **Real-model Phase 5 webhook run (disposable copy; requires exported OPENAI_* env vars):**
 ```bash
 # prepare disposable repo + baseline/contracts, then:
 node --experimental-strip-types src/cli-llm.ts /tmp/dl-phase5-live \
   --watch=http://127.0.0.1:<port>/spec.json --watch-only \
-  --baseline /tmp/dl-phase5-live/.driftlock/baseline.json \
+  --baseline /tmp/dl-phase5-live/.inifore/baseline.json \
   --base HEAD --test "node --test test/webhook.test.mjs" \
   --allow-dirty --max-rounds 2 --model "$OPENAI_MODEL"
 ```
@@ -168,7 +201,7 @@ node --experimental-strip-types scripts/demo-e2e.mjs
 - Prose changelog → affected code binding is incomplete; structured spec/encoding required for deterministic impact.
 - Proof gates are scoped (red/green/conformance + test integrity). They do **not** prove live API behavior, type safety, or production safety.
 - The earlier OpenAI-compatible model attempt made 0 tool calls; the product API flow is now proven with the configured OpenCode agent (see section 5), but model reliability across providers is not generally validated.
-- GitHub-connected detect → remediate → draft PR is verified live on the owner-approved `driftlock-acceptance-fixture` branch (PR #5); arbitrary customer repos and live Stripe production traffic are not yet validated.
+- GitHub-connected detect → remediate → draft PR is verified live on the owner-approved `inifore-acceptance-fixture` branch (PR #5); arbitrary customer repos and live Stripe production traffic are not yet validated.
 - Automatic monitoring exists (scheduler + autopilot, on by default in `npm run app`) but long-running live provider monitoring has not yet been validated with an external customer.
 - Human review required. Never auto-merge/deploy.
 
@@ -186,5 +219,8 @@ Details: [LIMITATIONS.md](LIMITATIONS.md).
 - [DEMO.md](DEMO.md) — controlled synthetic Stripe demo.
 - [GITHUB-INTEGRATION-REPORT.md](GITHUB-INTEGRATION-REPORT.md) — GitHub integration inspection notes (historical).
 - [docs/ux-audit.md](docs/ux-audit.md) — UI/UX audit: actual vs intended behavior and fixes.
+- [docs/phase-2b2-sqlite-migration-audit.md](docs/phase-2b2-sqlite-migration-audit.md) — legacy SQLite source inspection, schema mapping, exclusions, and migration tooling safety design.
+- [docs/phase-2b3-production-cutover.md](docs/phase-2b3-production-cutover.md) — production migration and cutover runbook: prerequisites, backups/restore verification, import, health checks, recovery, and operator checklist.
+- [docs/phase-2b4-postgres-operational-hardening.md](docs/phase-2b4-postgres-operational-hardening.md) — PostgreSQL operational hardening: pool/timeout bounds, health contract, transaction safety, structured logs, shutdown semantics, and Docker defaults.
 - [artifacts/validation/](artifacts/validation/README.md) — validation evidence (Phase 5 record, before/after, failures, metrics).
 - [examples/stripe-webhook-demo/README.md](examples/stripe-webhook-demo/README.md) — Phase 5 webhook fixture source/evidence.

@@ -1,10 +1,10 @@
-# DriftLock Workflow: Detect Drift & Apply Fix Patches
+# Inifore Workflow: Detect Drift & Apply Fix Patches
 
 ## Overview
 
-DriftLock is a "Dependabot for APIs" — it detects provider API contract changes, finds affected code in customer repos, applies fixes with an agent, and verifies them independently before packaging a draft PR.
+Inifore is a "Dependabot for APIs" — it detects provider API contract changes, finds affected code in customer repos, applies fixes with an agent, and verifies them independently before packaging a draft PR.
 
-**Safety model:** DriftLock never trusts the agent's claim. Deterministic evidence is collected by the engine; the agent edits; proof gates decide.
+**Safety model:** Inifore never trusts the agent's claim. Deterministic evidence is collected by the engine; the agent edits; proof gates decide.
 
 ---
 
@@ -12,28 +12,28 @@ DriftLock is a "Dependabot for APIs" — it detects provider API contract change
 
 ### Step 1: Initialize the Repository
 ```bash
-node src/cli.ts init <repo> --out .driftlock --baseline
+node src/cli.ts init <repo> --out .inifore --baseline
 ```
 
 **What it does:**
 - Scans the repo for third-party API/SDK usage (`src/scan.ts`)
 - Captures call-site contracts (`src/contract/capture.ts`)
-- Discovers provider contract sources (Stripe, GitHub, Slack built-in; others need `.driftlockrc.json`)
-- Fetches specs and establishes a baseline snapshot in `.driftlock/baseline.json`
+- Discovers provider contract sources (Stripe, GitHub, Slack built-in; others need `.iniforerc.json`)
+- Fetches specs and establishes a baseline snapshot in `.inifore/baseline.json`
 - Writes `inventory.json`, `contracts.json`, `watch.json`, `discovery.json`
 
-**Output:** `.driftlock/` directory with all pipeline artifacts.
+**Output:** `.inifore/` directory with all pipeline artifacts.
 
 ---
 
 ### Step 2: Observe for Drift (Detect Changes)
 ```bash
-node src/observe.ts <repo> --watch=<spec-url> --baseline .driftlock/baseline.json --watch-only --update
+node src/observe.ts <repo> --watch=<spec-url> --baseline .inifore/baseline.json --watch-only --update
 ```
 
 **Or via CLI:**
 ```bash
-node src/cli.ts observe <repo> --watch=http://127.0.0.1:4010/spec.json --baseline .driftlock/baseline.json --watch-only --update
+node src/cli.ts observe <repo> --watch=http://127.0.0.1:4010/spec.json --baseline .inifore/baseline.json --watch-only --update
 ```
 
 **What it does:**
@@ -43,7 +43,7 @@ node src/cli.ts observe <repo> --watch=http://127.0.0.1:4010/spec.json --baselin
 - Matches impacts to code via contract capture: `matchImpacts(contracts, result.events)` (`src/agent/gather.ts:42`)
 - Outputs: drift events, impacted call sites, baseline establishment status
 
-**Key output:** `.driftlock/drift.json` with events + impacts, plus console logs like:
+**Key output:** `.inifore/drift.json` with events + impacts, plus console logs like:
 ```
 15 events, 3 breaking, 7 impact(s)
 IMPACT   src/webhook.mjs:16 reads .requirements.errors [high] <- .requirements.errors
@@ -53,12 +53,12 @@ IMPACT   src/webhook.mjs:16 reads .requirements.errors [high] <- .requirements.e
 
 ### Step 3: Build the Fix Brief (Context for the Agent)
 ```bash
-node src/cli.ts brief <repo> --watch=<spec-url> --baseline .driftlock/baseline.json
+node src/cli.ts brief <repo> --watch=<spec-url> --baseline .inifore/baseline.json
 ```
 
 **Or:**
 ```bash
-node src/brief.ts <repo> --watch=http://127.0.0.1:4010/spec.json --baseline .driftlock/baseline.json
+node src/brief.ts <repo> --watch=http://127.0.0.1:4010/spec.json --baseline .inifore/baseline.json
 ```
 
 **What it does:**
@@ -69,7 +69,7 @@ node src/brief.ts <repo> --watch=http://127.0.0.1:4010/spec.json --baseline .dri
   - Representative fixture from the new spec shape (sample JSON)
 - Includes `acceptanceCriteria` (7 checks the fix must satisfy)
 
-**Output:** `.driftlock/packet.md` and `.driftlock/packet.json` — the fix packet the agent works from.
+**Output:** `.inifore/packet.md` and `.inifore/packet.json` — the fix packet the agent works from.
 
 **Packet contents** (from `src/packet.ts`):
 - `brief.tasks`: Map of `file:line` → new shape, properties, changes
@@ -96,7 +96,7 @@ node src/brief.ts <repo> --watch=http://127.0.0.1:4010/spec.json --baseline .dri
 ```bash
 node src/fix.ts <repo> \
   --watch=<spec-url> \
-  --baseline .driftlock/baseline.json \
+  --baseline .inifore/baseline.json \
   --agent "<fix-cmd>" \
   --base HEAD \
   --test "npm test" \
@@ -107,7 +107,7 @@ node src/fix.ts <repo> \
 ```bash
 node src/fix.ts ~/my-repo \
   --watch=http://127.0.0.1:4010/spec.json \
-  --baseline .driftlock/baseline.json \
+  --baseline .inifore/baseline.json \
   --agent "node --experimental-strip-types src/agent/invoke.ts" \
   --base HEAD \
   --test "node --test test/" \
@@ -135,7 +135,7 @@ node src/fix.ts ~/my-repo \
 - The conformance gate verifies no invented fields — "no fields that are not present in the new spec"
 - Human review required before merge — never auto-merge/deploy
 
-**Output:** `.driftlock/remediation.json` + `.driftlock/trace.json` + console report:
+**Output:** `.inifore/remediation.json` + `.inifore/trace.json` + console report:
 ```
 REMEDIATION NOT PROVEN (2/3 gates)
 Rounds: 2
@@ -192,23 +192,23 @@ Reason: gates_failed / no_changes / max_rounds
 
 ```bash
 # 1. Initialize
-node src/cli.ts init ~/my-repo --out .driftlock --baseline
+node src/cli.ts init ~/my-repo --out .inifore --baseline
 
 # 2. Observe drift
 node src/observe.ts ~/my-repo \
   --watch=http://127.0.0.1:4010/spec.json \
-  --baseline .driftlock/baseline.json \
+  --baseline .inifore/baseline.json \
   --watch-only --update
 
 # 3. Build brief
 node src/cli.ts brief ~/my-repo \
   --watch=http://127.0.0.1:4010/spec.json \
-  --baseline .driftlock/baseline.json
+  --baseline .inifore/baseline.json
 
 # 4. Run remediation loop
 node src/fix.ts ~/my-repo \
   --watch=http://127.0.0.1:4010/spec.json \
-  --baseline .driftlock/baseline.json \
+  --baseline .inifore/baseline.json \
   --agent "node --experimental-strip-types src/agent/invoke.ts" \
   --base HEAD \
   --test "node --test test/" \
@@ -229,7 +229,7 @@ Based on the codebase and your message "i am kinda forgetting something," here a
 
 ### 1. **Forgetting to establish a baseline first**
    - You cannot detect drift without a before/after comparison
-   - Must run `init --baseline` first to create `.driftlock/baseline.json`
+   - Must run `init --baseline` first to create `.inifore/baseline.json`
    - The `observe` command reads this baseline to diff against the current spec
 
 ### 2. **Forgetting the independent prove step**
@@ -241,8 +241,8 @@ Based on the codebase and your message "i am kinda forgetting something," here a
 ### 3. **Forgetting the agent is external (zero-dep)**
    - `inifore never calls an LLM (zero-dep)` (AGENTS.md)
    - The agent is an external command (`--agent "<cmd>"`)
-   - DriftLock itself is pure deterministic logic; the agent is plugged in from outside
-   - You supply the fix command; DriftLock runs it and proves the result
+   - Inifore itself is pure deterministic logic; the agent is plugged in from outside
+   - You supply the fix command; Inifore runs it and proves the result
 
 ### 4. **Forgetting acceptance criteria A3 + A4 are the discriminating tests**
    - A3: At least one test exercises the new API shape (would fail on old code)
@@ -263,11 +263,11 @@ Based on the codebase and your message "i am kinda forgetting something," here a
 
 ## Quick Checklist
 
-- [ ] `node src/cli.ts init <repo> --out .driftlock --baseline` — repo scanned, contracts captured, baseline established
-- [ ] `node src/observe.ts <repo> --watch=<url> --baseline .driftlock/baseline.json --watch-only --update` — drift detected, impacts mapped
-- [ ] `node src/cli.ts brief <repo> --watch=<url> --baseline .driftlock/baseline.json` — fix brief built, packet written
-- [ ] `node src/fix.ts <repo> --watch=<url> --baseline .driftlock/baseline.json --agent "<cmd>" --base HEAD --test "npm test"` — agent patches + proof gates run
+- [ ] `node src/cli.ts init <repo> --out .inifore --baseline` — repo scanned, contracts captured, baseline established
+- [ ] `node src/observe.ts <repo> --watch=<url> --baseline .inifore/baseline.json --watch-only --update` — drift detected, impacts mapped
+- [ ] `node src/cli.ts brief <repo> --watch=<url> --baseline .inifore/baseline.json` — fix brief built, packet written
+- [ ] `node src/fix.ts <repo> --watch=<url> --baseline .inifore/baseline.json --agent "<cmd>" --base HEAD --test "npm test"` — agent patches + proof gates run
 - [ ] `node src/prove.ts <repo> --base HEAD --test "npm test"` — independent proof: must show `PROVEN (3/3 gates)`
 - [ ] Only then: `node src/pr.ts <repo> --base HEAD --create` — PR packaged for human review
 
-**Never skip step 5.** The prove gate is what makes DriftLock safe: it independently verifies the fix before any PR artifact is generated.
+**Never skip step 5.** The prove gate is what makes Inifore safe: it independently verifies the fix before any PR artifact is generated.
