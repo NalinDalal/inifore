@@ -33,7 +33,9 @@ describe('App', () => {
     renderWithRouter(<App />);
     expect(screen.getByText(/API changes land/)).toBeInTheDocument();
     expect(screen.getByText(/Your code adapts/)).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Home' })).toHaveLength(2);
+    expect(
+        screen.getAllByRole('link', { name: /^(Home|Inifore home)$/ }),
+).toHaveLength(3);
     expect(screen.getAllByRole('link', { name: 'Product' })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: 'Pricing' })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: 'Schedule a conversation' })).toHaveLength(2);

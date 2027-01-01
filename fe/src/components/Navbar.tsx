@@ -10,38 +10,6 @@ import {
 
 const CAL_LINK = "https://cal.com/nerdev";
 
-const logoMark = (
-    <svg
-        width="18"
-        height="18"
-        viewBox="0 0 20 20"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden
-    >
-        <rect width="8" height="8" className="fill-current" />
-        <rect
-            x="12"
-            width="8"
-            height="8"
-            className="fill-current opacity-40"
-        />
-        <rect
-            y="12"
-            width="8"
-            height="8"
-            className="fill-current opacity-70"
-        />
-        <rect
-            x="12"
-            y="12"
-            width="8"
-            height="8"
-            style={{ fill: "var(--accent)" }}
-        />
-    </svg>
-);
-
 const navLinks = [
     { href: "/product", label: "Product" },
     { href: "/how-it-works", label: "How it works" },
@@ -56,13 +24,29 @@ type NavbarProps = {
     onToggleTheme?: () => void;
 };
 
-export default function Navbar({ theme, onToggleTheme }: NavbarProps) {
+type LogoProps = {
+    src: string;
+};
+
+function Logo({ src }: LogoProps) {
+    return (
+        <img
+            src={src}
+            alt="Inifore"
+            className="h-[38px] w-auto max-w-[190px] object-contain"
+        />
+    );
+}
+
+export default function Navbar({ theme = "dark", onToggleTheme }: NavbarProps) {
     const [mobileOpen, setMobileOpen] = useState(false);
     const location = useLocation();
 
     const isActive = (href: string) =>
         location.pathname === href ||
         (href !== "/" && location.pathname.startsWith(href));
+
+    const logoSrc = theme === "dark" ? "/logo-dark.svg" : "/logo.svg";
 
     return (
         <nav
@@ -72,11 +56,10 @@ export default function Navbar({ theme, onToggleTheme }: NavbarProps) {
             <div className="il-wrap flex h-[64px] items-center justify-between gap-4">
                 <Link
                     to="/"
-                    className="inline-flex shrink-0 items-center gap-2.5 text-[18px] font-bold tracking-[-0.05em] text-(--text) focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none"
-                    aria-label="Home"
+                    className="inline-flex shrink-0 items-center focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none"
+                    aria-label="Inifore home"
                 >
-                    {logoMark}
-                    <span>inifore</span>
+                    <Logo src={logoSrc} />
                 </Link>
 
                 <div className="hidden items-center gap-6 font-mono text-[10.5px] font-medium tracking-[0.1em] text-(--muted) uppercase lg:flex">
@@ -115,6 +98,7 @@ export default function Navbar({ theme, onToggleTheme }: NavbarProps) {
                             )}
                         </button>
                     )}
+
                     <a
                         href={CAL_LINK}
                         target="_blank"
@@ -125,6 +109,7 @@ export default function Navbar({ theme, onToggleTheme }: NavbarProps) {
                         Schedule
                         <ArrowUpRight size={13} />
                     </a>
+
                     <button
                         type="button"
                         onClick={() => setMobileOpen(true)}
@@ -149,10 +134,14 @@ export default function Navbar({ theme, onToggleTheme }: NavbarProps) {
                         className="il-pop-shadow relative w-[min(440px,100%)] border border-(--line-strong) bg-(--surface) p-6"
                     >
                         <div className="flex items-center justify-between border-b border-(--line) pb-4">
-                            <div className="flex items-center gap-2.5 text-[17px] font-bold tracking-[-0.05em] text-(--text)">
-                                {logoMark}
-                                <span>inifore</span>
-                            </div>
+                            <Link
+                                to="/"
+                                onClick={() => setMobileOpen(false)}
+                                aria-label="Inifore home"
+                            >
+                                <Logo src={logoSrc} />
+                            </Link>
+
                             <button
                                 type="button"
                                 onClick={() => setMobileOpen(false)}
@@ -162,6 +151,7 @@ export default function Navbar({ theme, onToggleTheme }: NavbarProps) {
                                 <XIcon size={16} />
                             </button>
                         </div>
+
                         <div className="mt-4 flex flex-col">
                             {navLinks.map((link, index) => (
                                 <Link
@@ -180,6 +170,7 @@ export default function Navbar({ theme, onToggleTheme }: NavbarProps) {
                                     {link.label}
                                 </Link>
                             ))}
+
                             <a
                                 href={CAL_LINK}
                                 target="_blank"

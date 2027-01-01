@@ -13,18 +13,8 @@ const logoMark = (
         aria-hidden
     >
         <rect width="8" height="8" className="fill-current" />
-        <rect
-            x="12"
-            width="8"
-            height="8"
-            className="fill-current opacity-40"
-        />
-        <rect
-            y="12"
-            width="8"
-            height="8"
-            className="fill-current opacity-70"
-        />
+        <rect x="12" width="8" height="8" className="fill-current opacity-40" />
+        <rect y="12" width="8" height="8" className="fill-current opacity-70" />
         <rect
             x="12"
             y="12"
@@ -79,7 +69,7 @@ export default function Footer() {
     return (
         <footer className="border-t border-(--line)">
             <div className="il-wrap pt-14 pb-8 sm:pt-16">
-                <div className="grid grid-cols-[1.6fr_1fr_1fr_1fr_1fr] gap-10 max-[960px]:grid-cols-2 max-[560px]:grid-cols-1 max-[560px]:gap-8">
+                <div className="grid grid-cols-[1.6fr_1fr_1fr_1fr_1fr] gap-10 max-[560px]:grid-cols-1 max-[560px]:gap-8 max-[960px]:grid-cols-2">
                     <div className="flex flex-col gap-4">
                         <Link
                             to="/"
@@ -90,8 +80,8 @@ export default function Footer() {
                             <span>inifore</span>
                         </Link>
                         <p className="m-0 max-w-[250px] text-[13px] leading-[1.7] text-(--muted)">
-                            API change intelligence. Understand how upstream
-                            API changes affect your code.
+                            API change intelligence. Understand how upstream API
+                            changes affect your code.
                         </p>
                         <span className="font-mono text-[9px] tracking-[0.12em] text-(--quiet) uppercase">
                             Draft PRs only · No auto-merge
@@ -145,9 +135,44 @@ export default function Footer() {
                     aria-hidden
                     className="mt-14 overflow-hidden border-t border-(--line) pt-3"
                 >
-                    <div className="il-outline-quiet font-display text-[clamp(74px,17vw,210px)] leading-[0.78] font-semibold tracking-[-0.07em] select-none">
-                        inifore
-                    </div>
+                    <svg
+                        viewBox="0 0 1000 220"
+                        className="block h-auto w-full"
+                        preserveAspectRatio="xMinYMid meet"
+                    >
+                        <defs>
+                            <pattern
+                                id="pixel-fill"
+                                width="9"
+                                height="9"
+                                patternUnits="userSpaceOnUse"
+                            >
+                                <rect width="6" height="6" fill="#F4EEE3" />
+                            </pattern>
+
+                            <mask id="word-mask">
+                                <rect width="1000" height="220" fill="black" />
+                                <text
+                                    x="0"
+                                    y="175"
+                                    fontSize="190"
+                                    fontWeight="700"
+                                    fontFamily="Arial, sans-serif"
+                                    letterSpacing="-9"
+                                    fill="white"
+                                >
+                                    inifore
+                                </text>
+                            </mask>
+                        </defs>
+
+                        <rect
+                            width="1000"
+                            height="220"
+                            fill="url(#pixel-fill)"
+                            mask="url(#word-mask)"
+                        />
+                    </svg>
                 </div>
 
                 <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-(--line) pt-5 font-mono text-[9.5px] tracking-[0.08em] text-(--quiet) uppercase">
