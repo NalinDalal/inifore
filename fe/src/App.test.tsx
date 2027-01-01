@@ -12,6 +12,14 @@ beforeEach(() => {
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   })));
+  // Provide IntersectionObserver for scroll-triggered animations in HomePage
+  vi.stubGlobal('IntersectionObserver', vi.fn(() => {
+    return {
+      observe: vi.fn(),
+      unobserve: vi.fn(),
+      disconnect: vi.fn(),
+    };
+  }));
   localStorage.clear();
 });
 

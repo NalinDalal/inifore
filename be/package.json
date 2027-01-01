@@ -18,21 +18,25 @@
     "fix": "node src/fix.ts",
     "pr": "node src/pr.ts",
     "runner": "node src/runner.ts",
-    "test": "node --test test/",
-    "test:discovery": "node --test --experimental-strip-types test/discovery-fixtures.test.ts",
+    "test": "node --env-file-if-exists=../.env --env-file-if-exists=.env --test ../test/",
+    "test:discovery": "node --env-file-if-exists=../.env --env-file-if-exists=.env --test --experimental-strip-types ../test/discovery-fixtures.test.ts",
     "demo": "node --experimental-strip-types src/demo.ts",
     "fix:llm": "node --experimental-strip-types src/cli-llm.ts",
-    "backend": "node --env-file-if-exists=.env src/backend/main.ts",
-    "frontend": "node --env-file-if-exists=.env src/frontend/main.ts",
-    "dev:backend": "node --env-file-if-exists=.env src/backend/main.ts",
-    "dev:frontend": "node --env-file-if-exists=.env src/frontend/main.ts",
-    "cli": "node --env-file-if-exists=.env src/cli-api.ts",
-    "dev": "node scripts/dev.mjs",
-    "app": "node scripts/start-local.mjs",
+    "backend": "node --env-file-if-exists=../.env --env-file-if-exists=.env src/backend/main.ts",
+    "dev:backend": "node --env-file-if-exists=../.env --env-file-if-exists=.env src/backend/main.ts",
+    "cli": "node --env-file-if-exists=../.env --env-file-if-exists=.env src/cli-api.ts",
+    "db:generate": "drizzle-kit generate",
     "run": "node src/run.ts",
     "agentic": "node src/agentic.ts",
     "investigate": "node src/investigate.ts",
     "ingest": "node src/ingest.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.11"
   },
   "engines": {
     "node": ">=24.0.0"

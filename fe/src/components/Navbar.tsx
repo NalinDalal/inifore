@@ -3,62 +3,62 @@ import { Link, useLocation } from "react-router-dom";
 import {
     Menu as MenuIcon,
     X as XIcon,
-    Calendar as CalendarIcon,
-    ArrowUpRight as ArrowUpRightIcon,
+    Sun,
+    Moon,
+    ArrowUpRight,
 } from "lucide-react";
 
 const CAL_LINK = "https://cal.com/nerdev";
 
-const logoMarkFull = (
+const logoMark = (
     <svg
-        width="21"
-        height="21"
-        viewBox="0 0 21 21"
+        width="18"
+        height="18"
+        viewBox="0 0 20 20"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="grid grid-cols-2 gap-[3px]"
+        aria-hidden
     >
+        <rect width="8" height="8" className="fill-current" />
         <rect
-            width="7"
-            height="7"
-            rx="1"
-            className="block rounded-[1px] bg-current"
+            x="12"
+            width="8"
+            height="8"
+            className="fill-current opacity-40"
         />
         <rect
-            width="7"
-            height="7"
-            rx="1"
-            className="block rounded-[1px] bg-current opacity-45"
+            y="12"
+            width="8"
+            height="8"
+            className="fill-current opacity-70"
         />
         <rect
-            width="7"
-            height="7"
-            rx="1"
-            className="block rounded-[1px] bg-current opacity-70"
-        />
-        <rect
-            width="7"
-            height="7"
-            rx="1"
-            className="block rounded-[1px] bg-current"
+            x="12"
+            y="12"
+            width="8"
+            height="8"
+            style={{ fill: "var(--accent)" }}
         />
     </svg>
 );
 
-export default function Navbar() {
+const navLinks = [
+    { href: "/product", label: "Product" },
+    { href: "/how-it-works", label: "How it works" },
+    { href: "/integrations", label: "Integrations" },
+    { href: "/pricing", label: "Pricing" },
+    { href: "/faq", label: "FAQ" },
+    { href: "/about", label: "About" },
+];
+
+type NavbarProps = {
+    theme?: "dark" | "light";
+    onToggleTheme?: () => void;
+};
+
+export default function Navbar({ theme, onToggleTheme }: NavbarProps) {
     const [mobileOpen, setMobileOpen] = useState(false);
     const location = useLocation();
-
-    const navLinks = [
-        { href: "/", label: "Home" },
-        { href: "/product", label: "Product" },
-        { href: "/how-it-works", label: "How it works" },
-        { href: "/integrations", label: "Integrations" },
-        { href: "/documentation", label: "Documentation" },
-        { href: "/pricing", label: "Pricing" },
-        { href: "/faq", label: "FAQ" },
-        { href: "/about", label: "About" },
-    ];
 
     const isActive = (href: string) =>
         location.pathname === href ||
@@ -66,84 +66,117 @@ export default function Navbar() {
 
     return (
         <nav
-            className="sticky top-0 z-40 mx-auto flex h-[72px] max-w-[1240px] items-center justify-between border-b border-(--line) bg-[color-mix(in_srgb,var(--bg)_80%,transparent)] px-[34px] backdrop-blur max-[640px]:h-[62px] max-[640px]:px-[18px]"
+            className="sticky top-0 z-40 border-b border-(--line) bg-[color-mix(in_srgb,var(--bg)_90%,transparent)] backdrop-blur-md"
             aria-label="Main navigation"
         >
-            <div className="flex items-center gap-[15px]">
+            <div className="il-wrap flex h-[64px] items-center justify-between gap-4">
                 <Link
                     to="/"
-                    className="inline-flex items-center gap-2.5 text-[15px] font-extrabold tracking-[-0.07em] text-(--text)"
-                    aria-label="Inifore home"
+                    className="inline-flex shrink-0 items-center gap-2.5 text-[18px] font-bold tracking-[-0.05em] text-(--text) focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none"
+                    aria-label="Home"
                 >
-                    {logoMarkFull}
+                    {logoMark}
                     <span>inifore</span>
                 </Link>
-            </div>
 
-            <div className="hidden items-center gap-[29px] text-xs font-semibold text-(--muted) md:flex">
-                {navLinks.map((link) => (
-                    <Link
-                        key={link.href}
-                        to={link.href}
-                        className={`hover:text-(--text) ${
-                            isActive(link.href) ? "text-(--text)" : ""
-                        }`}
+                <div className="hidden items-center gap-6 font-mono text-[10.5px] font-medium tracking-[0.1em] text-(--muted) uppercase lg:flex">
+                    {navLinks.map((link) => (
+                        <Link
+                            key={link.href}
+                            to={link.href}
+                            className={`relative py-1 transition-colors hover:text-(--text) focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none ${
+                                isActive(link.href) ? "text-(--text)" : ""
+                            }`}
+                        >
+                            {link.label}
+                            {isActive(link.href) && (
+                                <span
+                                    aria-hidden
+                                    className="absolute -bottom-[2px] left-0 h-[2px] w-full bg-(--accent)"
+                                />
+                            )}
+                        </Link>
+                    ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                    {onToggleTheme && (
+                        <button
+                            type="button"
+                            onClick={onToggleTheme}
+                            aria-label="Toggle colour theme"
+                            aria-pressed={theme === "dark"}
+                            className="grid h-9 w-9 place-items-center border border-(--line-strong) text-(--muted) transition-colors hover:border-(--accent) hover:text-(--text) focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none"
+                        >
+                            {theme === "dark" ? (
+                                <Sun size={15} />
+                            ) : (
+                                <Moon size={15} />
+                            )}
+                        </button>
+                    )}
+                    <a
+                        href={CAL_LINK}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Schedule a conversation"
+                        className="hidden h-9 items-center gap-1.5 bg-(--accent) px-3.5 font-mono text-[10px] font-medium tracking-[0.08em] text-(--accent-ink) uppercase transition-[filter] hover:brightness-105 focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg) focus-visible:outline-none sm:inline-flex"
                     >
-                        {link.label}
-                    </Link>
-                ))}
-            </div>
-
-            <div className="flex items-center gap-[15px] max-[640px]:gap-2.25">
-                <button
-                    onClick={() => setMobileOpen(true)}
-                    aria-label="Open menu"
-                    className="grid h-8 w-8 place-items-center rounded-full border border-(--line) text-(--muted) focus-visible:ring-2 focus-visible:ring-(--cyan) focus-visible:ring-offset-2 focus-visible:ring-offset-(--bg) focus-visible:outline-none md:hidden"
-                >
-                    <MenuIcon size={17} />
-                </button>
-                <Link
-                    to="https://cal.com/nerdev"
-                    className="inline-flex h-[35px] items-center justify-center gap-3 rounded-[5px] border border-(--line) px-[13px] text-[11px] font-extrabold text-(--text) transition-all hover:bg-(--surface2)"
-                >
-                    <CalendarIcon size={15} />
-                    Schedule
-                </Link>
+                        Schedule
+                        <ArrowUpRight size={13} />
+                    </a>
+                    <button
+                        type="button"
+                        onClick={() => setMobileOpen(true)}
+                        aria-label="Open menu"
+                        className="grid h-9 w-9 place-items-center border border-(--line-strong) text-(--muted) transition-colors hover:border-(--accent) hover:text-(--text) focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none lg:hidden"
+                    >
+                        <MenuIcon size={16} />
+                    </button>
+                </div>
             </div>
 
             {mobileOpen && (
                 <div
-                    className="fixed inset-0 z-[100] grid place-items-center bg-[#030712b8] p-5 backdrop-blur-[5px]"
+                    className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0d0a08cc] p-5 backdrop-blur-[3px]"
                     onClick={() => setMobileOpen(false)}
                 >
                     <div
                         role="dialog"
                         aria-modal="true"
-                        className="relative w-[min(510px,100%)] animate-[il-modal-in_0.18s_ease-out] border border-(--line) bg-(--surface) p-[34px] outline-none max-[640px]:p-6"
+                        aria-label="Navigation menu"
+                        onClick={(event) => event.stopPropagation()}
+                        className="il-pop-shadow relative w-[min(440px,100%)] border border-(--line-strong) bg-(--surface) p-6"
                     >
-                        <button
-                            onClick={() => setMobileOpen(false)}
-                            aria-label="Close menu"
-                            className="absolute top-[17px] right-[17px] grid h-8 w-8 place-items-center border border-(--line) text-(--muted)"
-                        >
-                            <XIcon size={18} />
-                        </button>
-                        <div className="mt-10 flex flex-col gap-8">
-                            <div className="flex items-center gap-2.5 text-[15px] font-extrabold tracking-[-0.07em] text-(--text)">
-                                {logoMarkFull}
+                        <div className="flex items-center justify-between border-b border-(--line) pb-4">
+                            <div className="flex items-center gap-2.5 text-[17px] font-bold tracking-[-0.05em] text-(--text)">
+                                {logoMark}
                                 <span>inifore</span>
                             </div>
-                            {navLinks.map((link) => (
+                            <button
+                                type="button"
+                                onClick={() => setMobileOpen(false)}
+                                aria-label="Close menu"
+                                className="grid h-8 w-8 place-items-center border border-(--line-strong) text-(--muted) transition-colors hover:border-(--accent) hover:text-(--text) focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none"
+                            >
+                                <XIcon size={16} />
+                            </button>
+                        </div>
+                        <div className="mt-4 flex flex-col">
+                            {navLinks.map((link, index) => (
                                 <Link
                                     key={link.href}
                                     to={link.href}
                                     onClick={() => setMobileOpen(false)}
-                                    className={`block py-4 text-[15px] font-semibold ${
+                                    className={`flex items-baseline gap-3 border-b border-(--line) py-3.5 font-display text-[22px] font-medium tracking-[-0.03em] transition-colors ${
                                         isActive(link.href)
-                                            ? "text-(--text)"
-                                            : "text-(--muted)"
-                                    } hover:text-(--text) border-b border-transparent hover:border-(--line) pb-[4px]`}
+                                            ? "text-(--accent-text)"
+                                            : "text-(--text) hover:text-(--accent-text)"
+                                    }`}
                                 >
+                                    <span className="font-mono text-[9.5px] tracking-[0.08em] text-(--quiet)">
+                                        0{index + 1}
+                                    </span>
                                     {link.label}
                                 </Link>
                             ))}
@@ -152,11 +185,10 @@ export default function Navbar() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={() => setMobileOpen(false)}
-                                className="block flex items-center gap-2 border-b border-transparent py-4 pb-[4px] text-[15px] font-semibold text-(--blue) hover:border-(--line) hover:text-(--blue)"
+                                className="il-btn-primary mt-5 w-full"
                             >
-                                <CalendarIcon size={15} />
-                                Schedule a conversation the';dfnf fucking
-                                <ArrowUpRightIcon size={14} />
+                                Schedule a conversation
+                                <ArrowUpRight size={15} />
                             </a>
                         </div>
                     </div>
