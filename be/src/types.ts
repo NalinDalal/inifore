@@ -1,4 +1,4 @@
-/** Consumption pattern a finding belongs to. Mirrors the DriftLock taxonomy. */
+/** Consumption pattern a finding belongs to. Mirrors the Inifore taxonomy. */
 export type Pattern =
   | 'direct-http'
   | 'sdk'

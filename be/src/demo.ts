@@ -155,7 +155,7 @@ async function main(argv: readonly string[]): Promise<number> {
     // Stage C - change detection + impact analysis (real observe + contract match)
     must('git', ['init'], repo);
     must('git', ['add', '.'], repo);
-    must('git', ['-c', 'user.email=demo@inifore.local', '-c', 'user.name=DriftLock Demo', 'commit', '-m', 'init'], repo);
+    must('git', ['-c', 'user.email=demo@inifore.local', '-c', 'user.name=Inifore Demo', 'commit', '-m', 'init'], repo);
     const port = 10000 + Math.floor(Math.random() * 20000);
     const watchUrl = `http://127.0.0.1:${port}/spec.json`;
     writeText(join(tmp, 'spec.json'), oldSpec);

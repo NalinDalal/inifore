@@ -20,7 +20,7 @@ test('frontend experience: working session auth, local connect and plain-languag
   assert.match(source, /id="local-login-btn"/);
 
   // The client is branded Inifore and keeps the human-review promise visible.
-  assert.doesNotMatch(source, /DriftLock/);
+  assert.doesNotMatch(source, /Inifore/);
   assert.match(source, /Sign in with GitHub/);
   assert.match(source, /Merging stays a human action/);
   assert.match(source, /Fix it automatically/);

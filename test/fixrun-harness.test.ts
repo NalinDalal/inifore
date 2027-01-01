@@ -27,7 +27,7 @@ async function setupScenario() {
   const newSpec = readFileSync(join(specs, 'new.json'), 'utf8');
   sh('git', ['init'], repo);
   sh('git', ['add', '.'], repo);
-  sh('git', ['-c', 'user.email=demo@inifore.local', '-c', 'user.name=DriftLock Demo', 'commit', '-m', 'init'], repo);
+  sh('git', ['-c', 'user.email=demo@inifore.local', '-c', 'user.name=Inifore Demo', 'commit', '-m', 'init'], repo);
   writeText(join(tmp, 'spec.json'), oldSpec);
   const port = 10000 + Math.floor(Math.random() * 20000);
   writeText(join(tmp, 'serve.mjs'), `import { createServer } from 'node:http';\nimport { readFileSync } from 'node:fs';\nconst server = createServer((_, res) => { res.setHeader('content-type','application/json'); res.end(readFileSync(process.argv[2])); }); server.listen(${port},'127.0.0.1'); process.on('SIGTERM', ()=>server.close(()=>process.exit(0)));\n`);

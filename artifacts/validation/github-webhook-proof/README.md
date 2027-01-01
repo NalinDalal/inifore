@@ -20,11 +20,11 @@ Scenario: Stripe account.updated webhook: requirements.errors now includes event
 ## What was executed live
 
 1. **GitHub repository connect** — backend called GitHub with the authorized user token, matched the installation (`198525639` / NalinDalal) and connected `NalinDalal/driftlock-acceptance-fixture` at branch `stripe-webhook-proof`.
-2. **Sync/clone** — DriftLock cloned the branch using a live GitHub App installation token, captured contracts and stored the baseline from `before.json`.
+2. **Sync/clone** — Inifore cloned the branch using a live GitHub App installation token, captured contracts and stored the baseline from `before.json`.
 3. **Trigger** — served `after.json` and synced again → 1 breaking change.
 4. **Investigate** — real `opencode run` agent classified `affected` / `high` and explained the `eventually_due` misclassification.
 5. **Remediate** — real agent patched `src/webhook.mjs` and added a regression test to `test/webhook.test.mjs`; red/green/conformance gates passed (`proven=true`).
-6. **Draft PR** — DriftLock created commit `6ca2c7cdf151c4f5dd96bf381c4b3a0d6960b0a7` on branch `inifore/stripe-s6lusvxksrdj-3nt6` through the GitHub API and opened draft PR https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5 with base `stripe-webhook-proof`. `main` stayed at `640bce15ff238a2067fd9aab07d6f9102c9de9e1` (untouched).
+6. **Draft PR** — Inifore created commit `6ca2c7cdf151c4f5dd96bf381c4b3a0d6960b0a7` on branch `inifore/stripe-s6lusvxksrdj-3nt6` through the GitHub API and opened draft PR https://github.com/NalinDalal/driftlock-acceptance-fixture/pull/5 with base `stripe-webhook-proof`. `main` stayed at `640bce15ff238a2067fd9aab07d6f9102c9de9e1` (untouched).
 
 ## Checks
 

@@ -3,7 +3,7 @@
  * 
  * Runs all evaluation cases and produces a metrics report.
  * 
- * Governing principle: DriftLock must evaluate its own output independently.
+ * Governing principle: Inifore must evaluate its own output independently.
  * The agent saying a fix is correct is not evidence that it is correct.
  */
 

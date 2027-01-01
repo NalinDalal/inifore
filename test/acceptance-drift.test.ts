@@ -26,7 +26,7 @@ async function setupRepo(): Promise<{ dir: string; repo: string; base: string; b
   await cp(join(FIXTURE, 'specs'), join(dir, 'specs'), { recursive: true });
   await git(repo, ['init']);
   await git(repo, ['config', 'user.email', 'test@example.com']);
-  await git(repo, ['config', 'user.name', 'DriftLock Test']);
+  await git(repo, ['config', 'user.name', 'Inifore Test']);
   await git(repo, ['add', '-A']);
   await git(repo, ['commit', '-m', 'initial']);
   const base = await git(repo, ['rev-parse', 'HEAD']);
@@ -242,7 +242,7 @@ test('acceptance (real gap): agent_driven cannot replace the authoritative oracl
     assert.notEqual(before.exit, 0, `oracle should fail before fix\n${before.out}`);
 
     // Agent-driven mode supplies a narrow/wrong test command via self-proof.
-    // DriftLock must still use the authoritative oracle for gates/proof.
+    // Inifore must still use the authoritative oracle for gates/proof.
     const narrowAgent = join(dir, 'agent-narrow.mjs');
     await writeFile(narrowAgent, `import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 const src = 'src/invoice.mjs';
@@ -352,7 +352,7 @@ test('reads payment_method (legacy)', () => {
 `);
   await git(repo, ['init']);
   await git(repo, ['config', 'user.email', 'test@example.com']);
-  await git(repo, ['config', 'user.name', 'DriftLock Test']);
+  await git(repo, ['config', 'user.name', 'Inifore Test']);
   await git(repo, ['add', '-A']);
   await git(repo, ['commit', '-m', 'initial']);
   const base = await git(repo, ['rev-parse', 'HEAD']);

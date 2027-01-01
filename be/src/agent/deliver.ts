@@ -48,7 +48,7 @@ export function buildPrPackage(input: {
   for (const file of changed) lines.push(`- Changed: \`${file}\``);
   if (input.report.integrity.addedTitles.length > 0) lines.push(`- Regression tests added: ${input.report.integrity.addedTitles.map((t) => `\`${t}\``).join(', ')}`);
   lines.push('');
-  lines.push('## Verification (run by DriftLock, not the agent)');
+  lines.push('## Verification (run by Inifore, not the agent)');
   lines.push('');
   lines.push(`- Base: \`${input.base}\``);
   lines.push(`- Proven: ${input.report.proven ? 'yes' : 'no'}`);

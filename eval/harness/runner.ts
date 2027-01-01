@@ -1,7 +1,7 @@
 /**
- * Evaluation harness for DriftLock.
+ * Evaluation harness for Inifore.
  * 
- * Runs each evaluation case from a clean fixture, captures DriftLock artifacts,
+ * Runs each evaluation case from a clean fixture, captures Inifore artifacts,
  * and produces a machine-readable EvaluationCase result.
  * 
  * Governing principle: The agent saying a fix is correct is not evidence that it is correct.
@@ -51,7 +51,7 @@ export async function runCase(case: EvaluationCase): Promise<HarnessResult> {
     // 1. Reset repo to baseCommit
     await resetRepoToCommit(case.repoPath, case.baseCommit);
     
-    // 2. Discover the repo using DriftLock infrastructure
+    // 2. Discover the repo using Inifore infrastructure
     const root = case.repoPath;
     const files = await walk(root, {});
     const discovery = await discoverRepository({
@@ -114,7 +114,7 @@ async function resetRepoToCommit(repoPath: string, baseCommit: string): Promise<
 async function runRemediationCycle(case: EvaluationCase): Promise<void> {
   const repoPath = case.repoPath;
   
-  // This is where the full DriftLock pipeline would run.
+  // This is where the full Inifore pipeline would run.
   // For now, we capture what we can and mark the case as needing human review.
   // 
   // The full cycle includes:

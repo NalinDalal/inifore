@@ -1,7 +1,7 @@
 /**                                                                                                                                                                        
- * Context selector for DriftLock agent briefs.                                                                                                                           
+ * Context selector for Inifore agent briefs.                                                                                                                           
  *                                                                                                                                                                        
- * Governing principle: DriftLock controls what enters the agent's context, not the agent itself.                                                                                                                                        
+ * Governing principle: Inifore controls what enters the agent's context, not the agent itself.                                                                                                                                        
  * The selector enforces path restrictions, context budgets, evidence provenance, and trust boundaries.                                                                                                                                   
  *                                                                                                                                                                        
  * Never sends the entire repository. Selects context in a predictable, reproducible order.                                                                                                                                            

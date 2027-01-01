@@ -123,7 +123,7 @@ test('BYOK credential save, test, mode, usage and delete over HTTP never reveal 
   } finally { await h.stop(); }
 });
 
-test('DriftLock API keys authenticate read-only without exposing hashes and respect workspace isolation', async () => {
+test('Inifore API keys authenticate read-only without exposing hashes and respect workspace isolation', async () => {
   const h = await startHarness();
   try {
     const auth = await signIn(h);
@@ -156,6 +156,6 @@ test('managed AI deployment settings are reported honestly to the dashboard', as
     assert.doesNotMatch(JSON.stringify(settings), /sk-managed-private-server-key/);
     const frontendHtml = await frontendSource();
     assert.doesNotMatch(frontendHtml, /sk-managed-private-server-key/);
-    assert.match(frontendHtml, /DriftLock-managed AI|Inifore-managed AI/);
+    assert.match(frontendHtml, /Inifore-managed AI|Inifore-managed AI/);
   } finally { await h.stop(); }
 });

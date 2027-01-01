@@ -40,7 +40,7 @@ export interface WebConfig {
   allowLocalRepos: boolean;
   /** One-shot token for scripted acceptance runs. Empty means disabled. */
   bootstrapToken: string;
-  /** External agent command. DriftLock never calls an LLM itself. */
+  /** External agent command. Inifore never calls an LLM itself. */
   agentCmd: string | null;
   testCmd: string;
   agentTimeoutMs: number;
@@ -60,7 +60,7 @@ export interface WebConfig {
   /** Proof mode: deterministic (default), agent_driven, agent_attested_unsafe. */
   proofMode: 'deterministic' | 'agent_driven' | 'agent_attested_unsafe';
   github: GithubConfig;
-  /** DriftLock-managed AI infrastructure; null when no provider credential is configured. */
+  /** Inifore-managed AI infrastructure; null when no provider credential is configured. */
   managedAi: ManagedAiConfig | null;
   production: boolean;
 }

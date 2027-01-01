@@ -110,8 +110,8 @@ async function packageBranch(
     await git(checkout, ['add', '--', ...files]);
     await git(checkout, [
       '-c', 'user.email=inifore@users.noreply.github.com',
-      '-c', 'user.name=DriftLock',
-      'commit', '-m', `${pkg.title}\n\nProven by DriftLock remediation gates (red/green/conformance) with test integrity preserved.`,
+      '-c', 'user.name=Inifore',
+      'commit', '-m', `${pkg.title}\n\nProven by Inifore remediation gates (red/green/conformance) with test integrity preserved.`,
     ], env);
     return { branch: pkg.branch, title: pkg.title, body: pkg.body, files };
   } catch {

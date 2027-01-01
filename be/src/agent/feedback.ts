@@ -1,5 +1,5 @@
 /**                                                                                                                                                                        
- * Error feedback loop for DriftLock agent attempts.                                                                                                                      
+ * Error feedback loop for Inifore agent attempts.                                                                                                                      
  *                                                                                                                                                                        
  * Governing principle: errors are categorized and structured, never fed raw.                                                                                                                                                             
  * A code defect is distinguished from an environmental failure.                                                                                                                                                                        
@@ -31,7 +31,7 @@ export enum ErrorCategory {
   CONTEXT_INSUFFICIENT = 'CONTEXT_INSUFFICIENT',
   /** Execution failure — tool or environment error (timeout, quota, missing dependency) */
   EXECUTION_FAILURE = 'EXECUTION_FAILURE',
-  /** Provider not detected — DriftLock cannot identify the SDK/provider */
+  /** Provider not detected — Inifore cannot identify the SDK/provider */
   PROVIDER_NOT_DETECTED = 'PROVIDER_NOT_DETECTED',
   /** Wrong API version — correct provider but wrong version selected (pinned vs floating error) */
   WRONG_API_VERSION = 'WRONG_API_VERSION',
@@ -47,7 +47,7 @@ export enum ErrorCategory {
   VERIFICATION_COMMAND_INCORRECT = 'VERIFICATION_COMMAND_INCORRECT',
   /** Agent times out or exits — no patch produced within allowed rounds */
   AGENT_TIMES_OUT_OR_EXITS = 'AGENT_TIMES_OUT_OR_EXITS',
-  /** DriftLock reports success without sufficient evidence */
+  /** Inifore reports success without sufficient evidence */
   DRIFTLOCK_REPORTS_SUCCESS_WITHOUT_EVIDENCE = 'DRIFTLOCK_REPORTS_SUCCESS_WITHOUT_EVIDENCE',
 }
                                                                                                                                                                          

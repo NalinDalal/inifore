@@ -67,7 +67,7 @@ That's enough to prove the loop. The moment a customer's third API breaks and th
 
 - ❌ "Self-maintaining APIs" — that's the YC RFS category name, not a product benefit
 - ❌ "AI-powered" — every competitor says it; it's noise in 2026
-- ❌ "DriftLock" as a sub-brand — internal jargon, zero recognition
+- ❌ "Inifore" as a sub-brand — internal jargon, zero recognition
 - ❌ Per-seat pricing — underprices you and confuses the buyer
 
 ## One-liner

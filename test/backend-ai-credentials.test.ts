@@ -206,7 +206,7 @@ test('credential resolution preserves legacy OpenCode adapter and env model comp
   });
 });
 
-test('DriftLock API keys are hashed, scoped, revocable, and rotatable', async () => {
+test('Inifore API keys are hashed, scoped, revocable, and rotatable', async () => {
   await withDb(async (db) => {
     await seedUser(db, 'u1');
     await seedUser(db, 'u2');

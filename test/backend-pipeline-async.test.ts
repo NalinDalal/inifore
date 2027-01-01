@@ -581,7 +581,7 @@ test('runner callback awaits remediation then PR persistence before returning pr
     assert.equal(pr.url, 'https://github.com/o/one/pull/42');
     assert.equal(pr.number, 42);
     assert.equal(pr.branch, 'fix/runner');
-    assert.equal(pr.title, 'DriftLock remediation');
+    assert.equal(pr.title, 'Inifore remediation');
     assert.equal(pr.state, 'open');
     assert.equal(pr.error, null);
     assert.equal(pr.repo_id, 'r1');

@@ -20,7 +20,7 @@
 - Changed: `test/invoice.test.mjs`
 - Regression tests added: `test/invoice.test.mjs: formatAmount handles object shape amount_paid`, `test/invoice.test.mjs: firstInvoiceLine renders object shape amount_paid`
 
-## Verification (run by DriftLock, not the agent)
+## Verification (run by Inifore, not the agent)
 
 - Base: `30b00bcf585bb6a4d6faebf7a8cb3db160af8139`
 - Proven: yes

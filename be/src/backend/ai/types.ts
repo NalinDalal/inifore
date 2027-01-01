@@ -36,7 +36,7 @@ export interface ResolvedAi {
   model: string;
   adapter: ModelAdapter;
   credentialId: string | null;
-  /** Managed runs enforce server-side daily limits; BYOK runs are unmetered by DriftLock. */
+  /** Managed runs enforce server-side daily limits; BYOK runs are unmetered by Inifore. */
   enforceLimits: boolean;
 }
 

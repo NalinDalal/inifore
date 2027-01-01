@@ -1,5 +1,5 @@
 /**                                                                                                                                                                        
- * Attempt history for DriftLock agent runs.                                                                                                                              
+ * Attempt history for Inifore agent runs.                                                                                                                              
  *                                                                                                                                                                        
  * Governing principle: every attempt is immutable. Never overwrite the previous attempt's prompt, context, patch or verification result.                                                                                                   
  *                                                                                                                                                                        

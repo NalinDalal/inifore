@@ -1,5 +1,5 @@
 /**
- * Evaluation case schema for DriftLock.
+ * Evaluation case schema for Inifore.
  * 
  * Governing principle: The agent saying a fix is correct is not evidence that it is correct.
  * All `*Actual` fields are populated by the harness/evaluator from captured artifacts,

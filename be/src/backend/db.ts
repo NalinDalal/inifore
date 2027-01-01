@@ -711,7 +711,7 @@ export async function recordRunnerPullRequest(
       input.url,
       input.number,
       input.branch,
-      'DriftLock remediation',
+      'Inifore remediation',
       now,
       now,
     ],
